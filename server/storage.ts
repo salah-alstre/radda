@@ -64,7 +64,20 @@ function fsStorage(root: string): Storage {
  */
 function supabaseStorage(url: string, key: string, bucket: string): Storage {
   const base = url.replace(/\/+$/, '') + '/storage/v1';
-  const auth = { Authorization: `Bearer ${key}`, apikey: key };
+  // Legacy service-role keys are JWTs and go in both headers; the newer `sb_secret_…` keys are not
+  // JWTs, so Supabase accepts them only as `apikey`.
+  const auth: Record<string, string> = key.startsWith('sb_') ? { apikey: key } : { Authorization: `Bearer ${key}`, apikey: key };
+  // Status and Supabase's short error text only (never keys, paths or bodies), for the server log.
+  const failure = async (what: string, r: Response) => {
+    let detail = '';
+    try {
+      const j = (await r.json()) as { error?: unknown; message?: unknown };
+      detail = String(j.error ?? j.message ?? '').replace(/[^\w .:-]/g, '').slice(0, 80);
+    } catch {
+      /* not JSON */
+    }
+    return Object.assign(new Error(`storage ${what} ${r.status}${detail ? ` ${detail}` : ''}`), { code: 'storage' });
+  };
   const enc = (k: string) => k.split('/').map(encodeURIComponent).join('/');
   // First use on a new project: create the bucket, private, with the community's own limits.
   let ready: Promise<void> | null = null;
@@ -81,7 +94,7 @@ function supabaseStorage(url: string, key: string, bucket: string): Storage {
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 3 * 1024 * 1024, allowed_mime_types: ['video/mp4', 'image/webp', 'image/png', 'image/jpeg'] }),
       });
-      if (!c.ok && c.status !== 409) throw new Error(`storage bucket ${c.status}`);
+      if (!c.ok && c.status !== 409) throw await failure('bucket', c);
     })().catch((e) => {
       ready = null;
       throw e;
@@ -95,34 +108,37 @@ function supabaseStorage(url: string, key: string, bucket: string): Storage {
         headers: { ...auth, 'Content-Type': type, 'x-upsert': 'true', 'Cache-Control': 'no-store' },
         body: bytes,
       });
-      if (!r.ok) throw new Error(`storage put ${r.status}`);
+      if (!r.ok) throw await failure('put', r);
     },
     async get(k) {
       checkKey(k);
       const r = await fetch(`${base}/object/authenticated/${bucket}/${enc(k)}`, { headers: auth });
       if (r.status === 404 || r.status === 400) return null;
-      if (!r.ok) throw new Error(`storage get ${r.status}`);
+      if (!r.ok) throw await failure('get', r);
       return { bytes: new Uint8Array(await r.arrayBuffer()), type: r.headers.get('content-type') ?? 'application/octet-stream' };
     },
     async remove(keys) {
       if (!keys.length) return;
       keys.forEach(checkKey);
       const r = await fetch(`${base}/object/${bucket}`, { method: 'DELETE', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: keys }) });
-      if (!r.ok) throw new Error(`storage remove ${r.status}`);
+      if (!r.ok) throw await failure('remove', r);
     },
   };
 }
+
+/** The server key: the service-role key, or the newer secret key the integration also provides. */
+const supabaseKey = () => process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
 
 let cached: Storage | null = null;
 export function storage(): Storage {
   if (cached) return cached;
   // Supabase when its server keys are present (as the Vercel integration adds them), else files.
-  const driver = process.env.STORAGE_DRIVER ?? (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY ? 'supabase' : 'fs');
+  const driver = process.env.STORAGE_DRIVER ?? (process.env.SUPABASE_URL && supabaseKey() ? 'supabase' : 'fs');
   // A hosted function has no writable disk worth keeping: no Supabase keys means no community.
   if (driver === 'fs' && process.env.VERCEL) throw Object.assign(new Error('storage not configured'), { code: 'unavailable' });
   if (driver === 'supabase') {
     const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const key = supabaseKey();
     if (!url || !key) throw Object.assign(new Error('storage not configured'), { code: 'unavailable' });
     cached = supabaseStorage(url, key, process.env.STORAGE_BUCKET ?? 'community');
   } else {

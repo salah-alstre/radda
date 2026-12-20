@@ -756,7 +756,9 @@ export async function handle(req: Request): Promise<Response> {
     if (e instanceof ApiError) return json({ error: e.code }, e.status);
     if ((e as { code?: string }).code === 'unavailable') return json({ error: 'unavailable' }, 503);
     // Only the error class is logged: never bodies, tokens or media.
-    console.error('community api error', (e as Error)?.name ?? 'Error', (e as { code?: string })?.code ?? '');
+    // Storage failures carry only a status and Supabase's short error text, so their message is kept.
+    const c = (e as { code?: string })?.code ?? '';
+    console.error('community api error', (e as Error)?.name ?? 'Error', c, c === 'storage' ? (e as Error).message : '');
     return json({ error: 'unknown' }, 500);
   }
 }

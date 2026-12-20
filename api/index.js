@@ -2086,9 +2086,17 @@ function fsStorage(root) {
 */
 function supabaseStorage(url, key, bucket) {
 	const base = url.replace(/\/+$/, "") + "/storage/v1";
-	const auth = {
+	const auth = key.startsWith("sb_") ? { apikey: key } : {
 		Authorization: `Bearer ${key}`,
 		apikey: key
+	};
+	const failure = async (what, r) => {
+		let detail = "";
+		try {
+			const j = await r.json();
+			detail = String(j.error ?? j.message ?? "").replace(/[^\w .:-]/g, "").slice(0, 80);
+		} catch {}
+		return Object.assign(/* @__PURE__ */ new Error(`storage ${what} ${r.status}${detail ? ` ${detail}` : ""}`), { code: "storage" });
 	};
 	const enc = (k) => k.split("/").map(encodeURIComponent).join("/");
 	let ready = null;
@@ -2117,7 +2125,7 @@ function supabaseStorage(url, key, bucket) {
 				]
 			})
 		});
-		if (!c.ok && c.status !== 409) throw new Error(`storage bucket ${c.status}`);
+		if (!c.ok && c.status !== 409) throw await failure("bucket", c);
 	})().catch((e) => {
 		ready = null;
 		throw e;
@@ -2136,13 +2144,13 @@ function supabaseStorage(url, key, bucket) {
 				},
 				body: bytes
 			});
-			if (!r.ok) throw new Error(`storage put ${r.status}`);
+			if (!r.ok) throw await failure("put", r);
 		},
 		async get(k) {
 			checkKey(k);
 			const r = await fetch(`${base}/object/authenticated/${bucket}/${enc(k)}`, { headers: auth });
 			if (r.status === 404 || r.status === 400) return null;
-			if (!r.ok) throw new Error(`storage get ${r.status}`);
+			if (!r.ok) throw await failure("get", r);
 			return {
 				bytes: new Uint8Array(await r.arrayBuffer()),
 				type: r.headers.get("content-type") ?? "application/octet-stream"
@@ -2159,18 +2167,20 @@ function supabaseStorage(url, key, bucket) {
 				},
 				body: JSON.stringify({ prefixes: keys })
 			});
-			if (!r.ok) throw new Error(`storage remove ${r.status}`);
+			if (!r.ok) throw await failure("remove", r);
 		}
 	};
 }
+/** The server key: the service-role key, or the newer secret key the integration also provides. */
+const supabaseKey = () => process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
 let cached = null;
 function storage() {
 	if (cached) return cached;
-	const driver = process.env.STORAGE_DRIVER ?? (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY ? "supabase" : "fs");
+	const driver = process.env.STORAGE_DRIVER ?? (process.env.SUPABASE_URL && supabaseKey() ? "supabase" : "fs");
 	if (driver === "fs" && process.env.VERCEL) throw Object.assign(/* @__PURE__ */ new Error("storage not configured"), { code: "unavailable" });
 	if (driver === "supabase") {
 		const url = process.env.SUPABASE_URL;
-		const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+		const key = supabaseKey();
 		if (!url || !key) throw Object.assign(/* @__PURE__ */ new Error("storage not configured"), { code: "unavailable" });
 		cached = supabaseStorage(url, key, process.env.STORAGE_BUCKET ?? "community");
 	} else cached = fsStorage(resolve(process.env.STORAGE_DIR ?? ".local/storage"));
@@ -11892,7 +11902,8 @@ async function handle(req) {
 	} catch (e) {
 		if (e instanceof ApiError) return json({ error: e.code }, e.status);
 		if (e.code === "unavailable") return json({ error: "unavailable" }, 503);
-		console.error("community api error", e?.name ?? "Error", e?.code ?? "");
+		const c = e?.code ?? "";
+		console.error("community api error", e?.name ?? "Error", c, c === "storage" ? e.message : "");
 		return json({ error: "unknown" }, 500);
 	}
 }
