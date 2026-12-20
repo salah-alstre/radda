@@ -4,7 +4,7 @@ The site and the studio are static: no database, no API keys, no paid services. 
 **Radda Community** adds one server function (`api/index.js`, built from `server/`), a Postgres
 database and a private storage bucket: see [COMMUNITY.md](COMMUNITY.md) (Arabic) for setup,
 limits, costs and rollback. Without those variables the community simply shows "unavailable".
-Nothing has been deployed. Deploy only when you decide to.
+On Vercel, the Supabase integration's `POSTGRES_URL`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are read directly; add `CRON_SECRET`. Migrations and the private bucket are set up on first use.
 
 ## What the build produces
 `npm run build` → `dist/` (≈ 84 MB, 173 files):

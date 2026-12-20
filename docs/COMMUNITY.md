@@ -68,6 +68,9 @@ values ('community', 'community', false, 3145728, array['video/mp4','image/webp'
 ## 5) Vercel
 - `vercel.json` جاهز: إعادة توجيه `/api/*` إلى الدالة، روابط `/community/<id>/`، رؤوس الأمان، و`noindex` لـ `/admin` و`/api`.
 - أضف المتغيرات في Settings → Environment Variables (Production وPreview منفصلين).
+- **الأسهل:** أضف Supabase من Vercel Marketplace (الخطة المجانية) واربطه بالمشروع؛ يضيف `POSTGRES_URL` و`SUPABASE_URL` و`SUPABASE_SERVICE_ROLE_KEY` تلقائيًا، والخادم يقرأها مباشرة. أضف بنفسك `CRON_SECRET` فقط.
+- عند أول طلب تطبّق الدالة الترحيلات غير المطبّقة (تحت قفل، للأمام فقط، دون حذف)، وتنشئ الحاوية `community` خاصة إن لم توجد. لتعطيل ذلك: `RADDA_AUTO_MIGRATE=0` ثم `npm run community:migrate`.
+- **أول مشرف:** على جهازك اسحب إعدادات الإنتاج إلى ملف محلي غير مرفوع (مثل `vercel env pull .env.production.local`)، ثم `npm run community:admin -- <اسم> --env .env.production.local`، واكتب كلمة المرور (لا تظهر ولا تُحفظ إلا بصمتها)، ثم احذف الملف.
 - **Netlify** يخدم الموقع الثابت فقط؛ المجتمع يحتاج الدالة (Vercel، أو أي منصة تشغّل `server/api.ts`).
 
 ## 6) الحدود والتكلفة

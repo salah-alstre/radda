@@ -9,7 +9,7 @@ export default defineConfig({
       resolveId: (id) => (id === 'virtual:radda-migrations' ? '\0radda-migrations' : null),
       load: (id) =>
         id === '\0radda-migrations'
-          ? `export default ${JSON.stringify(readdirSync('server/migrations').filter((f) => f.endsWith('.sql')).sort().map((name) => ({ name, sql: readFileSync(`server/migrations/${name}`, 'utf8') })))};`
+          ? `export default ${JSON.stringify(readdirSync('server/migrations').filter((f) => f.endsWith('.sql')).sort().map((name) => ({ name, sql: readFileSync(`server/migrations/${name}`, 'utf8').replace(/\r\n/g, '\n') })))};`
           : null,
     },
   ],
