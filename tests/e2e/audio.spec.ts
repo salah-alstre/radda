@@ -120,6 +120,8 @@ test('long video: only a window is decoded and it follows the trim', async ({ pa
   await page.getByTestId('audio-diagnostics').locator('summary').click();
   await expect(page.getByTestId('audio-diagnostics')).toContainText('window');
   // Move the selection to 3:59.5 – the 1 s burst at 4:00 must land at 0.5 s in the export.
+  // On a phone the time fields open from the timer button.
+  if (!(await page.getByTestId('field-start').isVisible())) await page.getByTestId('fields-toggle').click();
   await page.getByTestId('field-start').fill('239.5');
   await page.getByTestId('field-end').fill('242.5');
   await page.getByTestId('field-end').press('Enter');

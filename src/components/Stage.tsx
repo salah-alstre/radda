@@ -7,6 +7,7 @@ import { OUTPUT_SIZE } from '../lib/types';
 import { clamp } from '../lib/timeline';
 import { captionLayout, clampSize, duplicateCaption, snapCentre, snapRotation, type Guides } from '../lib/layers';
 import { newId } from '../lib/storage';
+import { AudioDiagnosticsPanel, SoundStatus } from './SoundStatus';
 
 export type Tool = 'move' | 'erase' | 'restore';
 export type Backdrop = 'checker' | 'dark' | 'light';
@@ -92,7 +93,17 @@ export function Stage({ tool, brush, hardness = 1, selectedCaption, onSelectCapt
     }
   }, [source, player, maskRef, scratch, mirrorRef]);
 
-  useEffect(() => player.subscribe(draw), [player, draw]);
+  // Player updates redraw only when the picture can differ: every tick while playing, otherwise
+  // when the shown frame or the playhead moved (timeline readouts update on their own).
+  useEffect(() => {
+    let last = '';
+    return player.subscribe(() => {
+      const key = player.playing ? '' : `${player.frameSeq}|${player.t}`;
+      if (key && key === last) return;
+      last = key;
+      draw();
+    });
+  }, [player, draw]);
   // A newly chosen background image is decoded once, then drawn.
   // …and fonts the text layers use (a bundled face or an imported file) load before they are drawn.
   const fontKey = edit.captions.map((c) => `${c.font ?? ''}|${c.bold ?? ''}|${c.italic ?? ''}|${c.text}`).join('\n') + (edit.fonts ?? []).map((f) => f.id).join();
@@ -446,7 +457,9 @@ export function Stage({ tool, brush, hardness = 1, selectedCaption, onSelectCapt
             style={{ width: cssBrush, height: cssBrush, left: (cursor.x / OUTPUT_SIZE) * r.width - cssBrush / 2, top: (cursor.y / OUTPUT_SIZE) * r.height - cssBrush / 2 }}
           />
         )}
+        <SoundStatus />
       </div>
+      <AudioDiagnosticsPanel />
       <span className="sr-only">{t.dragHint}</span>
     </div>
   );

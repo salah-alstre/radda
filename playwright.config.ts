@@ -2,12 +2,14 @@ import { defineConfig, devices } from '@playwright/test';
 import { resolve } from 'node:path';
 
 // Tests run against the production build (vite preview), including the worker and WASM paths.
-const chromiumArgs = [
+const deviceArgs = [
   '--use-fake-device-for-media-stream',
   '--use-fake-ui-for-media-stream',
   `--use-file-for-fake-audio-capture=${resolve('fixtures/voice.wav')}`,
-  '--autoplay-policy=no-user-gesture-required',
 ];
+const chromiumArgs = [...deviceArgs, '--autoplay-policy=no-user-gesture-required'];
+// Playwright itself starts Chromium with an autoplay override; drop it to get a phone's rules.
+const gestureLaunch = { args: [...deviceArgs, '--autoplay-policy=document-user-activation-required'], ignoreDefaultArgs: ['--autoplay-policy=no-user-gesture-required'] };
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -42,22 +44,34 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-desktop',
-      testIgnore: /community\.spec\.ts/,
+      testIgnore: /(community|preview)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 860 }, launchOptions: { args: chromiumArgs }, permissions: ['microphone'] },
     },
     {
       name: 'chromium-phone',
-      testMatch: /(smoke|layers|ui|audit|site|pwa)\.spec\.ts/,
+      testMatch: /(smoke|layers|ui|audit|site|pwa|audio)\.spec\.ts/,
       use: { ...devices['Pixel 7'], launchOptions: { args: chromiumArgs } },
+    },
+    // Live preview sound and timeline drags under the browser's normal autoplay rules: Play must
+    // work from a real tap, as on a phone (no autoplay override here).
+    {
+      name: 'chromium-desktop-gesture',
+      testMatch: /preview\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 860 }, launchOptions: gestureLaunch },
+    },
+    {
+      name: 'chromium-phone-gesture',
+      testMatch: /preview\.spec\.ts/,
+      use: { ...devices['Pixel 7'], launchOptions: gestureLaunch },
     },
     {
       name: 'webkit-iphone',
-      testMatch: /(smoke|audit|site)\.spec\.ts/,
+      testMatch: /(smoke|audit|site|audio|preview)\.spec\.ts/,
       use: { ...devices['iPhone 13'] },
     },
     {
       name: 'webkit-desktop',
-      testMatch: /(smoke|audio|layers|ui|visual|typography|studio|library|formats|audit|site)\.spec\.ts/,
+      testMatch: /(smoke|audio|preview|layers|ui|visual|typography|studio|library|formats|audit|site)\.spec\.ts/,
       use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } },
     },
     {

@@ -273,3 +273,79 @@ Verified on this machine:
   - Afterwards the post returned 404 and the feed was back to 0 posts.
   - The cron with its secret returned 200.
 - Not done: first moderator account (created by the owner, steps in docs/COMMUNITY.md), physical devices, WhatsApp.
+
+## iPhone sound and timeline drag (branch `fix/ios-audio-timeline`, 2026-12-21)
+
+The report came from a screen recording on an iPhone: there was no sound in the preview, and the timeline stuttered while trimming.
+
+### Causes, with evidence
+
+1. **No sound with the ring/silent switch on (likely, not yet confirmed on a device).**
+   - In the recording, Safari's audio indicator is visible while playback runs, so the Web Audio graph was producing sound. Yet nothing was heard.
+   - Web Audio on iOS uses the ambient category, which the silent switch mutes. The fix sets `navigator.audioSession.type = 'playback'` (Safari 16.4+) inside the tap that starts playback.
+2. **Interruptions.**
+   - A notification banner appears in the recording, and afterwards the audio indicator is gone while the video keeps playing.
+   - iOS moves the context to `interrupted`. Before the fix, nothing noticed this. Now the player stops the source node, shows a tap-to-retry button (Arabic and English), and restarts the sound in place once the context runs again.
+3. **Restart on every pointer move.**
+   - Each move ran `configure()`, which paused and replayed while playing. This stopped and restarted both the source node and the video, and queued overlapping seeks. It produced the clock stall visible in the recording.
+   - Measured on the old build: about 200 restarts per playing drag at normal CPU speed, and about 300 overlapping seeks.
+
+### What changed
+
+- **`src/state/player.ts`:**
+  - One audio path (the video element stays muted).
+  - The context is unlocked synchronously inside the tap and the playback session is declared.
+  - State handling covers interrupted, blocked and closed.
+  - A generation token prevents duplicate nodes from repeated taps.
+  - Playback pauses when the page is hidden.
+  - The clock follows the audio clock.
+  - New scrub API: pause at most once, one seek in flight with only the newest target pending, a frame-accurate settle on release, and resume at most once.
+  - Drift resync waits for an active seek to finish and runs at most every 0.4 s, so slow 4K decoders are not sent from seek to seek.
+- **`src/components/Timeline.tsx`:**
+  - Drags are coalesced with rAF.
+  - One layout read per drag, with a grab offset so a handle does not jump when grabbed.
+  - The overlay is painted directly during the drag.
+  - Waveform columns are cached and only shifted during a drag, never rescanned.
+  - One undoable trim is committed on release.
+  - `pointercancel` reverts the drag, `lostpointercapture` commits the last position, and unmount aborts.
+  - Linked original audio, zoom, trim constraints and RTL are preserved.
+- **`src/state/editor.tsx`:** the mix key is computed in the same render, so a committed trim resumes once instead of twice. The undo key is set per drag.
+- **`src/components/SoundStatus.tsx` (new):**
+  - Separate states for blocked/interrupted (a retry button), unsupported, loading, failed and no-track. Intentional silence shows nothing.
+  - An opt-in `?audiodebug` readout shows context state, audio session, clocks, signal levels and error names. It shows no media and no filenames.
+- **`src/lib/media.ts`:** `seekVideo(..., {waitFrame:false})` for scrub previews.
+- **`src/lib/timeline.ts`:** `waveformShift`.
+
+### Measurements
+
+- **Method:** `scripts/measure-timeline.mjs`, Chromium headless, desktop, 60 Hz pointer moves, CPU throttling via CDP. Before = main 663556c, after = this branch.
+- **Synthetic 12 s clip, ×4 CPU:**
+  - Restarts during a playing drag: 67–77 before → 0 after (one resume after release).
+  - Overlapping seeks: up to 107 → 0.
+  - Overlay p95: 89–184 ms → 15–78 ms (most cases under 33 ms).
+  - Near-end release: playback was left stopped before; now it resumes once from the selection start.
+  - Final trim and frame errors: 0.
+- **Synthetic clip, ×1 CPU:** overlay p95 15–16 ms in every scenario, preview lag p95 about 21 ms, 0 restarts.
+- **The reported 4K iPhone clip** (local only, never committed):
+  - Restarts: up to 153 → 0.
+  - Overlapping seeks: up to 305 → 0.
+  - Paused handle drags now show preview frames; before, almost none.
+  - Overlay p95 at ×1 CPU: 48–79 ms. This machine renders canvas in software (SwiftShader), so 4K decode-and-draw dominates. This is a limit of the headless environment, not a measurement of a phone.
+
+### Tests
+
+- `tests/e2e/preview.spec.ts` runs on the Chromium desktop and phone projects with normal gesture rules, and on WebKit. It covers:
+  - Sound after a real tap.
+  - Trimming while playing.
+  - Interruption and retry.
+  - Repeated taps.
+  - Mute and replacement.
+  - Frame-accurate paused drags.
+  - A near-end release.
+  - An exported MP4 decoded independently for tone and sync.
+- Playwright WebKit on Windows has no video or Web Audio, so those cases are skipped there and listed as skipped.
+- `tests/unit/player.test.ts` and new `waveformShift` cases.
+
+### Not verified
+
+- No physical iPhone was used. The silent-switch cause is supported by the recording and by platform behaviour, but it is not confirmed on a device. A Safari checklist is in the delivery report.

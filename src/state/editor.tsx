@@ -166,14 +166,18 @@ function useEditorState() {
   // The video's own sound always has the id 'original', even before its extraction has finished.
   const isOriginal = (id: string | null, list: AudioClip[]) => id === 'original' || (!!id && list.find((c) => c.id === id)?.origin === 'original');
 
+  /**
+   * Change the selection. Typing and arrow keys coalesce into one undo step ('trim'); a finished
+   * timeline drag passes `undoKey` null so each drag is exactly one undo step.
+   */
   const setTrim = useCallback(
-    (req: { start: number; end: number }, moved: 'start' | 'end' | 'both') => {
+    (req: { start: number; end: number }, moved: 'start' | 'end' | 'both', undoKey: string | null = 'trim') => {
       const src = sourceRef.current;
       if (!src) return;
       setEdit((e) => {
         const trim = clampTrim(req, sourceAxisLength(src.kind, src.duration, e.cap), e.cap, moved, src.kind);
         return { ...e, trim, audio: linkAudio(e.audio, trim.start, isOriginal(e.audio.clipId, clipsRef.current)) };
-      }, 'trim');
+      }, undoKey ?? undefined);
     },
     [setEdit],
   );
@@ -665,20 +669,21 @@ function useEditorState() {
   // Heavy processing (pitch, noise reduction, voice effects…) runs in a worker first; the player
   // switches to the new mix when it is ready, so sliders never freeze playback. Exports always
   // mix the current settings (computing anything the worker has not finished).
-  const [mixKey, setMixKey] = useState<unknown>(wantKey);
+  // Without such work the new mix is current in the same render as the edit, so one change
+  // (e.g. a finished trim drag) reconfigures the player once, not twice.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const jobs = useMemo(() => pendingProcessing(clips, edit, duration, SAMPLE_RATE), [wantKey]);
+  const [readyKey, setReadyKey] = useState<unknown>(wantKey);
   useEffect(() => {
-    const jobs = pendingProcessing(clips, edit, duration, SAMPLE_RATE);
-    if (!jobs.length) {
-      setMixKey(wantKey);
-      return;
-    }
+    if (!jobs.length) return;
     let live = true;
-    void processInWorker(jobs).then(() => live && setMixKey(wantKey));
+    void processInWorker(jobs).then(() => live && setReadyKey(wantKey));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantKey]);
+  const mixKey = jobs.length ? readyKey : wantKey;
   useEffect(() => {
     player.configure({
       source,

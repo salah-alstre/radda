@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampTrim, defaultTrim, frameTimes, linkAudio, sourceAxisLength, formatTime } from '../../src/lib/timeline';
+import { clampTrim, defaultTrim, frameTimes, linkAudio, sourceAxisLength, formatTime, waveformShift } from '../../src/lib/timeline';
 import { defaultEdit } from '../../src/lib/types';
 
 describe('timeline', () => {
@@ -30,5 +30,23 @@ describe('timeline', () => {
     expect(frameTimes(1, 30)).toHaveLength(30);
     expect(frameTimes(3, 15)[15]).toBeCloseTo(1);
     expect(formatTime(65.5)).toBe('1:05.50');
+  });
+});
+
+describe('waveform shift during a selection drag', () => {
+  const base = defaultEdit().audio;
+  const clipTime = (a: typeof base, selStart: number, s: number) => a.start + (s - selStart - a.offset) * (a.speed ?? 1);
+  it('keeps linked original audio under the picture', () => {
+    const a = linkAudio({ ...base, clipId: 'original', linked: true }, 2, true);
+    expect(waveformShift(a, 2, 3.5, true)).toBeCloseTo(0, 9);
+  });
+  it('moves a sound that starts with the selection by the whole distance, at any speed and offset', () => {
+    for (const speed of [0.5, 1, 1.5]) {
+      const a = { ...base, clipId: 'x', linked: false, start: 0.7, offset: 0.25, speed };
+      const d = waveformShift(a, 2, 3.2, false);
+      expect(d).toBeCloseTo(1.2, 9);
+      // Source time s after the drag plays what s − d played before it.
+      for (const s of [3.3, 4, 5.1]) expect(clipTime(a, 3.2, s)).toBeCloseTo(clipTime(a, 2, s - d), 9);
+    }
   });
 });

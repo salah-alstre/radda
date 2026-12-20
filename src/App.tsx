@@ -731,7 +731,7 @@ export default function App() {
                 <Grid2x2 size={19} />
               </IconButton>
               {chatButton}
-              <IconButton dark label={t.duration} active={showFields} onClick={() => setShowFields((v) => !v)}>
+              <IconButton dark label={t.duration} active={showFields} onClick={() => setShowFields((v) => !v)} data-testid="fields-toggle">
                 <Timer size={20} />
               </IconButton>
               {replaceButton}

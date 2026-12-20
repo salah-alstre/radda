@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEditor } from '../state/editor';
 import { useI18n } from '../i18n';
-import { formatTime, round3, sourceAxisLength } from '../lib/timeline';
+import { clampTrim, formatTime, round3, sourceAxisLength, waveformShift } from '../lib/timeline';
 import { waveformColumns } from '../lib/audioMix';
 import { seekVideo } from '../lib/media';
 import { IconButton, cx } from './ui';
@@ -70,55 +70,64 @@ function useThumbnails(count: number) {
   return thumbs;
 }
 
-function usePlayhead(trimStart: number, duration: number) {
+/**
+ * Selection and playhead as shown: the dragged values while a timeline drag is in progress (nothing
+ * is committed until release), otherwise the player's own. Re-renders only when they change.
+ */
+function usePlayerView() {
   const { player } = useEditor();
-  const t = useSyncExternalStore(
+  const key = useSyncExternalStore(
     (cb) => player.subscribe(cb),
-    () => Math.round(player.time * 1000) / 1000,
+    () => {
+      const v = player.view;
+      return `${v.trimStart}|${v.duration}|${Math.round(v.t * 1000) / 1000}|${player.intent ? 1 : 0}`;
+    },
   );
-  return trimStart + Math.min(t, duration);
+  const [trimStart, duration, t, intent] = key.split('|');
+  return { trimStart: +trimStart, duration: +duration, t: +t, intent: intent === '1' };
 }
-function PlayheadTime({ trimStart, duration }: { trimStart: number; duration: number }) {
-  const s = usePlayhead(trimStart, duration);
+
+function PlayheadTime() {
+  const v = usePlayerView();
   return (
     <span className="tabular" data-testid="playhead-time">
-      {formatTime(s)}
+      {formatTime(v.trimStart + Math.min(v.t, v.duration))}
     </span>
   );
 }
-function PlayheadLine({ trimStart, duration, axis, children }: { trimStart: number; duration: number; axis: number; children?: React.ReactNode }) {
-  const s = usePlayhead(trimStart, duration);
+function PlayheadLine({ axis, children }: { axis: number; children?: React.ReactNode }) {
+  const v = usePlayerView();
   return (
-    <div className="pointer-events-none absolute -bottom-1 top-0 w-0.5 rounded bg-white shadow" style={{ left: `${(s / axis) * 100}%` }} data-testid="playhead">
+    <div className="pointer-events-none absolute -bottom-1 top-0 w-0.5 rounded bg-white shadow" style={{ left: `${((v.trimStart + Math.min(v.t, v.duration)) / axis) * 100}%` }} data-testid="playhead">
       {children}
     </div>
   );
 }
 
 export function Transport({ compact }: { compact?: boolean }) {
-  const { player, duration, source } = useEditor();
+  const { player, source } = useEditor();
   const { t } = useI18n();
-  const snap = useSyncExternalStore(
-    (cb) => player.subscribe(cb),
-    () => `${player.playing ? 1 : 0}|${Math.round(player.time * 100)}`,
-  );
-  const [playing, time] = snap.split('|');
+  const v = usePlayerView();
+  // Play intent (including a drag that resumes on release) decides the icon, so it never flickers.
+  const playing = v.intent;
   return (
     <div className="ltr flex items-center gap-1">
-      <IconButton dark label={playing === '1' ? t.pause : t.play} onClick={() => player.toggle()} disabled={!source} data-testid="play-toggle">
-        {playing === '1' ? <Pause size={22} /> : <Play size={22} />}
+      <IconButton dark label={playing ? t.pause : t.play} onClick={() => player.toggle()} disabled={!source} data-testid="play-toggle">
+        {playing ? <Pause size={22} /> : <Play size={22} />}
       </IconButton>
       {!compact && (
         <IconButton dark label={t.replay} onClick={() => player.replay()} disabled={!source}>
           <RotateCcw size={20} />
         </IconButton>
       )}
-      <span className={cx('tabular whitespace-nowrap text-white/80', compact ? 'px-1 text-xs' : 'px-2 text-sm')} aria-live="off">
-        {formatTime(+time / 100)} / {formatTime(duration)}
+      <span className={cx('tabular whitespace-nowrap text-white/80', compact ? 'px-1 text-xs' : 'px-2 text-sm')} aria-live="off" data-testid="transport-time">
+        {formatTime(Math.floor(Math.min(v.t, v.duration) * 100) / 100)} / {formatTime(v.duration)}
       </span>
     </div>
   );
 }
+
+type DragKind = 'start' | 'end' | 'both' | 'seek';
 
 const TL_ZOOMS = [1, 1.5, 2, 3, 4, 6];
 const TICK_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
@@ -205,6 +214,14 @@ export function Timeline({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [tz, setTz] = useState(1);
   const waveRef = useRef<HTMLCanvasElement>(null);
+  const selRef = useRef<HTMLDivElement>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
+  const endRef = useRef<HTMLButtonElement>(null);
+  const dimLRef = useRef<HTMLDivElement>(null);
+  const dimRRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  /** The drag in progress (its latest selection), so a stray re-render or unmount can see it. */
+  const dragRef = useRef<{ trim: { start: number; end: number }; abort: () => void } | null>(null);
   const [width, setWidth] = useState(600);
   const thumbs = useThumbnails(compact ? 6 : 10);
 
@@ -222,7 +239,35 @@ export function Timeline({
   const axis = source ? sourceAxisLength(source.kind, source.duration, edit.cap) : 1;
   const pct = (s: number) => `${(s / axis) * 100}%`;
 
-  // Waveform of the selected sound placed on the source axis, exactly as it will be mixed.
+  // Waveform of the selected sound placed on the source axis, exactly as it will be mixed. Its
+  // columns are computed once per committed state; a drag only repaints them (shifted when the
+  // sound moves with the selection), so moving a handle never rescans the samples.
+  const wave = useRef<{ cols: Float32Array; W: number; H: number; dpr: number; start0: number } | null>(null);
+  const isOrig = clip?.origin === 'original' || edit.audio.clipId === 'original';
+  const paintWave = (sel: { start: number; end: number }) => {
+    const c = waveRef.current;
+    const w = wave.current;
+    if (!c || !w) return;
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(w.dpr, 0, 0, w.dpr, 0, 0);
+    ctx.clearRect(0, 0, w.W, w.H);
+    if (!w.cols.length) return;
+    // Columns were computed for the selection start `w.start0`; shift them to `sel.start`.
+    const shift = Math.round((waveformShift(edit.audio, w.start0, sel.start, isOrig) / axis) * w.W);
+    const mid = w.H / 2;
+    const vol = edit.audio.volume;
+    for (let x = 0; x < w.W; x++) {
+      const k = x - shift;
+      if (k < 0 || k >= w.W) continue;
+      const s = (x / w.W) * axis;
+      ctx.fillStyle = s >= sel.start && s <= sel.end ? '#3ee0a6' : 'rgba(255,255,255,0.25)';
+      const mn = w.cols[k * 2] * vol;
+      const mx = w.cols[k * 2 + 1] * vol;
+      const y0 = mid - Math.max(0.5, mx * mid * 0.95);
+      const y1 = mid - Math.min(-0.5, mn * mid * 0.95);
+      ctx.fillRect(x, y0, 1, y1 - y0);
+    }
+  };
   useEffect(() => {
     const c = waveRef.current;
     if (!c) return;
@@ -231,65 +276,147 @@ export function Timeline({
     const H = compact ? 28 : 44;
     c.width = W * dpr;
     c.height = H * dpr;
-    const ctx = c.getContext('2d')!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    if (!clip) return;
-    const a = edit.audio;
-    const colTime = (col: number): [number, number] => {
-      const s0 = (col / W) * axis;
-      const s1 = ((col + 1) / W) * axis;
-      // Speed-aware; nothing is drawn past the region end of the main sound.
-      const map = (s: number) => {
-        const ct = clipTimeOf(a, s - edit.trim.start);
-        return a.end !== undefined && ct >= a.end ? -1e9 : ct;
+    let cols: Float32Array = new Float32Array(0);
+    if (clip) {
+      const a = edit.audio;
+      const colTime = (col: number): [number, number] => {
+        const s0 = (col / W) * axis;
+        const s1 = ((col + 1) / W) * axis;
+        // Speed-aware; nothing is drawn past the region end of the main sound.
+        const map = (s: number) => {
+          const ct = clipTimeOf(a, s - edit.trim.start);
+          return a.end !== undefined && ct >= a.end ? -1e9 : ct;
+        };
+        return [map(s0), map(s1)];
       };
-      return [map(s0), map(s1)];
-    };
-    const cols = waveformColumns(clip.pcm, W, colTime, a.loop);
-    const mid = H / 2;
-    for (let x = 0; x < W; x++) {
-      const s = (x / W) * axis;
-      const inSel = s >= edit.trim.start && s <= edit.trim.end;
-      ctx.fillStyle = inSel ? '#3ee0a6' : 'rgba(255,255,255,0.25)';
-      const mn = cols[x * 2] * a.volume;
-      const mx = cols[x * 2 + 1] * a.volume;
-      const y0 = mid - Math.max(0.5, mx * mid * 0.95);
-      const y1 = mid - Math.min(-0.5, mn * mid * 0.95);
-      ctx.fillRect(x, y0, 1, y1 - y0);
+      cols = waveformColumns(clip.pcm, W, colTime, a.loop);
     }
-  }, [clip, edit.audio, edit.trim, axis, width, compact]);
+    wave.current = { cols, W, H, dpr, start0: edit.trim.start };
+    if (!dragRef.current) paintWave(edit.trim);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip, edit.audio, edit.trim.start, axis, width, compact]);
+  // Only the end moved: repaint the colours, the columns stay valid.
+  useEffect(() => {
+    if (!dragRef.current) paintWave(edit.trim);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit.trim.end]);
+
+  // An interrupted drag (unmount, source change) is abandoned without a commit.
+  useEffect(() => () => dragRef.current?.abort(), [source]);
 
   if (!source) return null;
 
-  const fromClientX = (clientX: number) => {
-    const r = trackRef.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(axis, ((clientX - r.left) / r.width) * axis));
+  /** Move the selection overlay, handles, dimming, sound/layer rows and waveform to `tr` directly. */
+  const paintTrim = (tr: { start: number; end: number }, trackPx: number, rows = true) => {
+    const L = (tr.start / axis) * 100;
+    const R = (tr.end / axis) * 100;
+    if (selRef.current) {
+      selRef.current.style.left = `${L}%`;
+      selRef.current.style.width = `${R - L}%`;
+    }
+    if (startRef.current) startRef.current.style.left = `${L}%`;
+    if (endRef.current) endRef.current.style.left = `${R}%`;
+    if (dimLRef.current) dimLRef.current.style.width = `${L}%`;
+    if (dimRRef.current) dimRRef.current.style.width = `${100 - R}%`;
+    const dx = ((tr.start - edit.trim.start) / axis) * trackPx;
+    if (rowsRef.current) rowsRef.current.style.transform = rows && dx ? `translateX(${dx}px)` : '';
+    paintWave(tr);
   };
 
-  const startDrag = (which: 'start' | 'end' | 'both' | 'seek') => (e: React.PointerEvent) => {
+  /**
+   * Trim handles, the whole selection and the playhead. Pointer moves are coalesced to one update per
+   * display frame; the preview frame follows through the player (one seek in flight, newest wins);
+   * the release is applied immediately and committed once, as a single undo step.
+   */
+  const beginDrag = (kind: DragKind) => (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    const s0 = fromClientX(e.clientX);
+    if (dragRef.current) return; // one drag at a time (a second finger is ignored)
+    const rect = trackRef.current!.getBoundingClientRect(); // the only layout read of the drag
+    const secAt = (x: number) => ((x - rect.left) / rect.width) * axis;
     const tr0 = { ...edit.trim };
-    if (which === 'seek') {
-      if (s0 >= tr0.start && s0 <= tr0.end) void player.seek(s0 - tr0.start);
+    const len0 = tr0.end - tr0.start;
+    const s0 = secAt(e.clientX);
+    if (kind === 'seek' && (s0 < tr0.start || s0 > tr0.end)) return;
+    const el = e.currentTarget as Element;
+    const id = e.pointerId;
+    try {
+      el.setPointerCapture(id);
+    } catch {
+      /* capture is best effort */
     }
-    const move = (ev: PointerEvent) => {
-      const s = fromClientX(ev.clientX);
-      if (which === 'start') ed.setTrim({ start: s, end: tr0.end }, 'start');
-      else if (which === 'end') ed.setTrim({ start: tr0.start, end: s }, 'end');
-      else if (which === 'both') ed.setTrim({ start: tr0.start + (s - s0), end: tr0.end + (s - s0) }, 'both');
-      else if (s >= edit.trim.start && s <= edit.trim.end) void player.seek(s - edit.trim.start);
+    // Handles keep the point that was grabbed under the finger (no jump on touch).
+    const grab = kind === 'start' ? tr0.start - s0 : kind === 'end' ? tr0.end - s0 : 0;
+    player.beginScrub();
+    const t0 = Math.min(player.scrubStartT, len0);
+    const resume = player.intent;
+    const frame = source.kind === 'video' ? 1 / 30 : 0;
+    const compute = (x: number) => {
+      const s = secAt(x) + grab;
+      if (kind === 'seek') {
+        const t = Math.max(0, Math.min(len0, s - tr0.start));
+        return { trim: tr0, t, at: tr0.start + t };
+      }
+      const req = kind === 'start' ? { start: s, end: tr0.end } : kind === 'end' ? { start: tr0.start, end: s } : { start: tr0.start + (s - s0), end: tr0.end + (s - s0) };
+      const trim = clampTrim(req, axis, edit.cap, kind, source.kind);
+      const dur = trim.end - trim.start;
+      // Preview: the frame under the moved edge (or at the playhead for the whole range).
+      const at = kind === 'start' ? trim.start : kind === 'end' ? Math.max(trim.start, trim.end - frame) : trim.start + Math.min(t0, dur);
+      // Where the playhead lands: same place for a moved range, the new edge for a moved handle
+      // while paused (that is the frame on screen), the same place when playback resumes.
+      const t = kind === 'start' ? 0 : kind === 'end' ? (resume ? Math.min(t0, dur) : Math.max(0, dur - frame)) : Math.min(t0, dur);
+      return { trim, t, at };
     };
-    const up = (ev: PointerEvent) => {
-      // Moves may be coalesced into the release: land where the pointer was let go.
-      move(ev);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+    let lastX = e.clientX;
+    let raf = 0;
+    let done = false;
+    const apply = () => {
+      raf = 0;
+      const r = compute(lastX);
+      if (dragRef.current) dragRef.current.trim = r.trim;
+      if (kind !== 'seek') paintTrim(r.trim, rect.width);
+      player.scrubTo({ trimStart: r.trim.start, duration: r.trim.end - r.trim.start, t: r.t }, r.at);
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      lastX = ev.clientX;
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
+    const finish = (ev: PointerEvent | null, commit: boolean) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      el.removeEventListener('lostpointercapture', onLost);
+      cancelAnimationFrame(raf);
+      dragRef.current = null;
+      if (!commit) {
+        paintTrim(tr0, rect.width);
+        player.cancelScrub();
+        return;
+      }
+      // The release position counts even if no frame was drawn for it yet.
+      if (ev) lastX = ev.clientX;
+      const r = compute(lastX);
+      const changed = r.trim.start !== tr0.start || r.trim.end !== tr0.end;
+      // React repaints the committed values; the rows' transient shift (not React's) is cleared.
+      if (changed) {
+        paintTrim(r.trim, rect.width, false);
+        ed.setTrim(r.trim, kind === 'seek' ? 'both' : kind, null);
+      } else paintTrim(tr0, rect.width);
+      player.endScrub(r.t, changed);
+    };
+    const onUp = (ev: PointerEvent) => ev.pointerId === id && finish(ev, true);
+    const onCancel = (ev: PointerEvent) => ev.pointerId === id && finish(null, false);
+    // Capture lost without a release (e.g. the page lost focus): keep what was shown last.
+    const onLost = () => finish(null, true);
+    dragRef.current = { trim: tr0, abort: () => finish(null, false) };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    el.addEventListener('lostpointercapture', onLost);
+    if (kind === 'seek') apply();
   };
 
   const keyHandle = (which: 'start' | 'end') => (e: React.KeyboardEvent) => {
@@ -393,7 +520,7 @@ export function Timeline({
     <div className="ltr flex flex-col gap-2 text-white" data-testid="timeline">
       {!compact && (
         <div className="flex items-center gap-1 text-xs text-white/60">
-          <PlayheadTime trimStart={edit.trim.start} duration={duration} />
+          <PlayheadTime />
           <div className="ms-auto flex items-center rounded-xl bg-stage-2" aria-label={t.timelineZoom} role="group">
             <IconButton dark label={`${t.timelineZoom} −`} onClick={() => zoomTo(TL_ZOOMS[Math.max(0, zi - 1)])} disabled={zi <= 0} data-testid="tl-zoom-out" className="h-9 min-w-9">
               <ZoomOut size={16} />
@@ -436,7 +563,7 @@ export function Timeline({
         >
           {/* Side padding leaves room for the trim handles at 0 and at the end. */}
           <div className="px-6" style={{ width: `${tz * 100}%` }}>
-            <div ref={trackRef} className="relative select-none touch-none" onPointerDown={startDrag('seek')} data-testid="timeline-track" data-axis={axis}>
+            <div ref={trackRef} className="relative select-none touch-none" onPointerDown={beginDrag('seek')} data-testid="timeline-track" data-axis={axis}>
               {!compact && (
                 <div className="relative mb-1 h-5" aria-hidden data-testid="ruler">
                   {ticks.map((s) => (
@@ -455,23 +582,26 @@ export function Timeline({
                 </div>
                 <canvas ref={waveRef} className={cx('mt-1 block w-full rounded-lg bg-stage-2', compact ? 'h-7' : 'h-11')} aria-label={t.waveform} role="img" data-testid="waveform" />
                 {/* dimmed outside selection */}
-                <div className="pointer-events-none absolute inset-y-0 left-0 rounded-l-xl bg-black/55" style={{ width: pct(edit.trim.start) }} />
-                <div className="pointer-events-none absolute inset-y-0 right-0 rounded-r-xl bg-black/55" style={{ width: `${100 - (edit.trim.end / axis) * 100}%` }} />
+                <div ref={dimLRef} className="pointer-events-none absolute inset-y-0 left-0 rounded-l-xl bg-black/55" style={{ width: pct(edit.trim.start) }} />
+                <div ref={dimRRef} className="pointer-events-none absolute inset-y-0 right-0 rounded-r-xl bg-black/55" style={{ width: `${100 - (edit.trim.end / axis) * 100}%` }} />
                 <div
+                  ref={selRef}
                   className="absolute inset-y-0 cursor-grab rounded-lg border-y-[3px] border-mint"
                   style={{
                     left: pct(edit.trim.start),
                     width: pct(edit.trim.end - edit.trim.start),
                   }}
-                  onPointerDown={isImage ? undefined : startDrag('both')}
+                  onPointerDown={isImage ? undefined : beginDrag('both')}
+                  data-testid="trim-range"
                 />
                 {!isImage && (
                   <button
+                    ref={startRef}
                     type="button"
                     aria-label={t.start}
                     className="absolute inset-y-0 w-6 -translate-x-full cursor-ew-resize rounded-l-lg bg-mint focus-visible:outline-white"
                     style={{ left: pct(edit.trim.start) }}
-                    onPointerDown={startDrag('start')}
+                    onPointerDown={beginDrag('start')}
                     onKeyDown={keyHandle('start')}
                     data-testid="trim-start"
                   >
@@ -479,17 +609,20 @@ export function Timeline({
                   </button>
                 )}
                 <button
+                  ref={endRef}
                   type="button"
                   aria-label={isImage ? t.holdDuration : t.end}
                   className="absolute inset-y-0 w-6 cursor-ew-resize rounded-r-lg bg-mint focus-visible:outline-white"
                   style={{ left: pct(edit.trim.end) }}
-                  onPointerDown={startDrag('end')}
+                  onPointerDown={beginDrag('end')}
                   onKeyDown={keyHandle('end')}
                   data-testid="trim-end"
                 >
                   <span className="mx-auto block h-6 w-1 rounded bg-on-mint/60" />
                 </button>
               </div>
+              {/* Rows that sit relative to the selection; a drag shifts them with one transform. */}
+              <div ref={rowsRef}>
               {soundRows.length > 0 && (
                 <div className="mt-1 flex max-h-[124px] flex-col gap-1 overflow-y-auto" data-testid="sound-tracks">
                   {soundRows.map((tr) => {
@@ -532,7 +665,8 @@ export function Timeline({
                   })}
                 </div>
               )}
-              <PlayheadLine trimStart={edit.trim.start} duration={duration} axis={axis}>
+              </div>
+              <PlayheadLine axis={axis}>
                 {!compact && <span className="absolute -top-0.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-white" />}
               </PlayheadLine>
             </div>
@@ -547,7 +681,17 @@ export function Timeline({
 export function TrimFields() {
   const ed = useEditor();
   const { t } = useI18n();
-  const { edit, source, duration } = ed;
+  const { source, player } = ed;
+  // During a timeline drag the fields show the dragged selection (committed on release).
+  const draft = useSyncExternalStore(
+    (cb) => player.subscribe(cb),
+    () => {
+      const v = player.scrubbing ? player.view : null;
+      return v ? `${v.trimStart}|${v.trimStart + v.duration}` : '';
+    },
+  );
+  const edit = draft ? { ...ed.edit, trim: { start: +draft.split('|')[0], end: +draft.split('|')[1] } } : ed.edit;
+  const duration = edit.trim.end - edit.trim.start;
   if (!source) return null;
   const isImage = source.kind === 'image';
   const num = (label: string, value: number, onChange: (v: number) => void, testid: string, min = 0, max = 600) => (

@@ -60,6 +60,19 @@ export function linkAudio(audio: AudioSettings, trimStart: number, isOriginal: b
   return audio;
 }
 
+/**
+ * How far (seconds on the source axis) the main sound's waveform moves when the selection start
+ * goes from `start0` to `start`: 0 for linked original audio (it stays under the picture), the
+ * full distance for a sound that starts with the selection.
+ */
+export function waveformShift(audio: AudioSettings, start0: number, start: number, isOriginal: boolean): number {
+  const sp = audio.speed ?? 1;
+  const before = linkAudio(audio, start0, isOriginal);
+  const after = linkAudio(audio, start, isOriginal);
+  // Source time s plays clip time a.start + (s − selStart − a.offset)·speed; solve for the shift.
+  return before.start / sp - after.start / sp - start0 - before.offset + start + after.offset;
+}
+
 /** Map an output time to the clip time it plays (may be outside the clip). */
 export function clipTimeAt(audio: AudioSettings, t: number): number {
   return audio.start + (t - audio.offset);

@@ -259,14 +259,19 @@ function once<T extends keyof HTMLMediaElementEventMap>(el: HTMLMediaElement, ok
   });
 }
 
-export async function seekVideo(v: HTMLVideoElement, t: number): Promise<void> {
+/**
+ * Seek exactly to `t`. By default also waits (up to 120 ms) until the decoded frame has been
+ * presented, so the next draw shows it; `waitFrame: false` returns at `seeked` (interactive
+ * scrubbing draws then, and again when the frame callback arrives).
+ */
+export async function seekVideo(v: HTMLVideoElement, t: number, opts: { waitFrame?: boolean } = {}): Promise<void> {
   const target = Math.max(0, Math.min(t, (v.duration || 0) - 0.001));
   if (Math.abs(v.currentTime - target) < 0.0005 && v.readyState >= 2) return;
   const seeked = once(v, 'seeked', 8000);
   v.currentTime = target;
   await seeked;
   // Make sure the decoded frame for this time has been presented before drawing.
-  if ('requestVideoFrameCallback' in v) {
+  if (opts.waitFrame !== false && 'requestVideoFrameCallback' in v) {
     await new Promise<void>((r) => {
       const timer = setTimeout(r, 120);
       v.requestVideoFrameCallback(() => {
