@@ -231,3 +231,29 @@ Decisions (C0):
 - Guide: `docs/COMMUNITY.md` (Arabic): Windows start, env, migrations, bucket SQL, first admin, cron, rollback, limits/costs, pre-launch checks. `docs/DEPLOY.md` updated.
 - **Not verified:** hosted Supabase (role creation, bulk delete), Vercel function/cron, real phones, WhatsApp. Nothing deployed; no remote project created.
 - Final run: lint ✅, types ✅, Vitest 105/105 ✅, build ✅ (21 pages). Playwright full suite: 214 passed, 51 skipped (by project scope), 12 failed → all in `site.spec.ts`, caused by intended changes (9th FAQ item, 2 community URLs in the sitemap, a "preview" word hitting a crude `/review/` regex) plus one regression I introduced (404 robots tag) → fixed; `site.spec.ts` rerun 56/56 ✅ on all 4 device projects.
+
+## Launch (2026-12-20)
+Verified on this machine:
+- Clean clone of `salah-alstre/radda` (private) → `npm ci`, lint, typecheck, build: pass. `api/index.js` rebuilt byte-identical.
+- Vitest: 113/113 passed.
+- Playwright (release build, production headers): 227 passed, 51 skipped, 0 failed, 0 flaky.
+  - chromium-desktop 108/6 skipped
+  - webkit-desktop 62/19
+  - chromium-phone 30/18
+  - webkit-iphone 19/8
+  - community-desktop 6
+  - community-phone 1
+  - community-iphone 1
+  - Phones are emulation, not devices.
+- Lighthouse (local release build), mobile/desktop performance: home 87/100, en 90/100, guide 96/100, studio 92/100, community 95/100.
+  - Accessibility and best practices 100 everywhere.
+  - SEO 100, except the studio at 63 (intentional `noindex`).
+- Bundled function on an empty Postgres:
+  - Migrations self-apply; status and feed return 200.
+  - `/api/_dev/*` returns 404.
+  - Reads `POSTGRES_URL`, stripping `supa=` and keeping `sslmode`.
+- README media recorded by `scripts/capture-readme.mjs` (generated clip, synthetic posts on a local test backend).
+
+Not done or not verified: production deployment, hosted Supabase, live-site checks, physical devices, WhatsApp.
+
+Next exact action: Vercel team access approval → `create_git_project` for `salah-alstre/radda` → Supabase via Marketplace → verify the deployment, then promote → patch the README `LIVE_DOMAIN` → push.
