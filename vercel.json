@@ -4,7 +4,13 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "installCommand": "npm ci",
-  "trailingSlash": true,
+  "redirects": [
+    {
+      "source": "/:path((?!api(?:/|$))(?:[^.]*/)?[^./]+)",
+      "destination": "/:path/",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",
