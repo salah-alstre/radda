@@ -2099,11 +2099,34 @@ function supabaseStorage(url, key, bucket) {
 		return Object.assign(/* @__PURE__ */ new Error(`storage ${what} ${r.status}${detail ? ` ${detail}` : ""}`), { code: "storage" });
 	};
 	const enc = (k) => k.split("/").map(encodeURIComponent).join("/");
+	const settings = {
+		public: false,
+		file_size_limit: 3145728,
+		allowed_mime_types: [
+			"application/octet-stream",
+			"video/mp4",
+			"image/webp",
+			"image/png",
+			"image/jpeg"
+		]
+	};
 	let ready = null;
 	const ensureBucket = () => ready ??= (async () => {
 		const r = await fetch(`${base}/bucket/${encodeURIComponent(bucket)}`, { headers: auth });
 		if (r.ok) {
-			if ((await r.json()).public) throw new Error("storage bucket is public; it must be private");
+			const info = await r.json();
+			if (info.public) throw new Error("storage bucket is public; it must be private");
+			const types = info.allowed_mime_types ?? [];
+			if (info.file_size_limit === settings.file_size_limit && settings.allowed_mime_types.every((t) => types.includes(t))) return;
+			const u = await fetch(`${base}/bucket/${encodeURIComponent(bucket)}`, {
+				method: "PUT",
+				headers: {
+					...auth,
+					"Content-Type": "application/json"
+				},
+				body: JSON.stringify(settings)
+			});
+			if (!u.ok) throw await failure("bucket update", u);
 			return;
 		}
 		const c = await fetch(`${base}/bucket`, {
@@ -2115,14 +2138,7 @@ function supabaseStorage(url, key, bucket) {
 			body: JSON.stringify({
 				id: bucket,
 				name: bucket,
-				public: false,
-				file_size_limit: 3145728,
-				allowed_mime_types: [
-					"video/mp4",
-					"image/webp",
-					"image/png",
-					"image/jpeg"
-				]
+				...settings
 			})
 		});
 		if (!c.ok && c.status !== 409) throw await failure("bucket", c);
