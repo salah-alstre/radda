@@ -8,10 +8,10 @@
 <h3 align="center">Turn a clip, a photo, and your voice into a reaction worth sharing.</h3>
 
 <p align="center">
-  <a href="https://LIVE_DOMAIN/en/"><b>Live site</b></a> ·
-  <a href="https://LIVE_DOMAIN/studio/"><b>Open Studio</b></a> ·
-  <a href="https://LIVE_DOMAIN/en/community/"><b>Explore Community</b></a> ·
-  <a href="https://LIVE_DOMAIN/">العربية</a>
+  <a href="https://radda.vercel.app/en/"><b>Live site</b></a> ·
+  <a href="https://radda.vercel.app/studio/"><b>Open Studio</b></a> ·
+  <a href="https://radda.vercel.app/en/community/"><b>Explore Community</b></a> ·
+  <a href="https://radda.vercel.app/">العربية</a>
 </p>
 
 Radda (ردّة, "a comeback") is a free, Arabic-first web studio for **WhatsApp stickers with sound**. Pick a moment from a video, GIF or photo, add a caption, record your voice or choose an effect, and Radda prepares one file that WhatsApp's own sticker maker accepts. Editing and exporting run entirely in your browser: no account, no watermark, no upload. Sharing to the optional **Radda Community** is a separate, deliberate step.
@@ -20,7 +20,7 @@ Radda (ردّة, "a comeback") is a free, Arabic-first web studio for **WhatsApp
   <img src="docs/assets/readme/studio-walkthrough.gif" alt="Importing a clip, typing an Arabic caption and dragging it into place, choosing a sound effect, and previewing the sticker in the Radda studio" width="100%">
 </p>
 
-**Hear an example:** open the [live playground](https://LIVE_DOMAIN/en/#playground) and tap any sticker, or open the [built-in example in the studio](https://LIVE_DOMAIN/studio/?example=1) and press play. The file the studio exported from that example is in this repository: [`demo-sticker.mp4`](docs/assets/readme/demo-sticker.mp4) (512 × 512 H.264 with AAC sound, 3 s, metadata removed).
+**Hear an example:** open the [live playground](https://radda.vercel.app/en/#playground) and tap any sticker, or open the [built-in example in the studio](https://radda.vercel.app/studio/?example=1) and press play. The file the studio exported from that example is in this repository: [`demo-sticker.mp4`](docs/assets/readme/demo-sticker.mp4) (512 × 512 H.264 with AAC sound, 3 s, metadata removed).
 
 ## How it works
 
@@ -28,7 +28,7 @@ Radda (ردّة, "a comeback") is a free, Arabic-first web studio for **WhatsApp
 2. **Edit**: trim, crop, fit or fill, background removal for stills, effects, and text and shape layers you can drag, resize and rotate on the stage.
 3. **Sound**: keep the clip's own audio, import an audio file, take the sound from another video, record your voice (optionally with a voice effect), or add built-in sound effects as layers on a timeline.
 4. **Prepare for WhatsApp**: the export sheet builds the right file for your project and checks it before offering it.
-5. **Send** from WhatsApp itself: *Stickers → Create*, choose the exported file, then turn on its sound in WhatsApp's editor. The [guide](https://LIVE_DOMAIN/en/guide/) walks through it for iPhone and Android.
+5. **Send** from WhatsApp itself: *Stickers → Create*, choose the exported file, then turn on its sound in WhatsApp's editor. The [guide](https://radda.vercel.app/en/guide/) walks through it for iPhone and Android.
 
 ## Features
 
