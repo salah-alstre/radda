@@ -1,0 +1,15 @@
+{
+  "label": "after-ffmpeg-reader",
+  "browser": "chromium",
+  "date": "2026-12-19T11:15:16.422Z",
+  "ms": {
+    "exampleCold": 5888,
+    "exampleReuse": 380,
+    "exampleWarm": 4909,
+    "exampleEngine": "ffmpeg-mt",
+    "videoCold": 6880,
+    "videoWarm": 6367,
+    "videoEngine": "ffmpeg-mt",
+    "videoFrames": "webcodecs"
+  }
+}

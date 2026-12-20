@@ -1,0 +1,163 @@
+@import 'tailwindcss';
+@import '@fontsource/tajawal/400.css';
+@import '@fontsource/tajawal/500.css';
+@import '@fontsource/tajawal/700.css';
+@import '@fontsource/tajawal/800.css';
+/* Sticker fonts (each face downloads only when text uses it). */
+@import '@fontsource/cairo/400.css';
+@import '@fontsource/cairo/800.css';
+@import '@fontsource/changa/400.css';
+@import '@fontsource/changa/800.css';
+@import '@fontsource/lalezar/400.css';
+@import '@fontsource/reem-kufi/400.css';
+@import '@fontsource/reem-kufi/700.css';
+@import '@fontsource/amiri/400.css';
+@import '@fontsource/amiri/700.css';
+@import '@fontsource/amiri/400-italic.css';
+@import '@fontsource/amiri/700-italic.css';
+@import '@fontsource/bangers/400.css';
+@import '@fontsource/anton/400.css';
+@import '@fontsource/permanent-marker/400.css';
+
+@theme {
+  --font-sans: 'Tajawal', 'Segoe UI', system-ui, sans-serif;
+  /* Light theme values; the dark theme (default) overrides the same variables below. */
+  --color-paper: #f5f7f6;
+  --color-paper-2: #e9eeeb;
+  --color-surface: #ffffff;
+  --color-ink: #121816;
+  --color-ink-2: #3f4a45;
+  --color-mute: #66726c;
+  --color-line: #d8e0dc;
+  --color-mint: #3ee0a6;
+  --color-mint-2: #14a874;
+  --color-mint-soft: #d3f5e7;
+  --color-on-mint: #04140d;
+  --color-stage: #111614;
+  --color-stage-2: #1d2421;
+  --color-danger: #c93b2e;
+  --color-warn: #9a6512;
+}
+
+/* Premium graphite + emerald (default). Contrast pairs checked for WCAG AA on body text. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-paper: #0e1211;
+  --color-paper-2: #1a201e;
+  --color-surface: #151a18;
+  --color-ink: #e8efeb;
+  --color-ink-2: #b9c5bf;
+  --color-mute: #8a9690;
+  --color-line: #29312e;
+  --color-mint: #3ee0a6;
+  --color-mint-2: #4beab0;
+  --color-mint-soft: #123a2b;
+  --color-stage: #080b0a;
+  --color-stage-2: #161c1a;
+  --color-danger: #ff7a6b;
+  --color-warn: #f0b153;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* Timecodes and timelines stay left-to-right in both languages. */
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.checker {
+  background-color: #2a302d;
+  background-image:
+    linear-gradient(45deg, #343b37 25%, transparent 25%),
+    linear-gradient(-45deg, #343b37 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #343b37 75%),
+    linear-gradient(-45deg, transparent 75%, #343b37 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-mint-2);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+input[type='range'] {
+  accent-color: var(--color-mint-2);
+  height: 28px;
+}
+input[type='color'] {
+  -webkit-appearance: none;
+  border: none;
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: none;
+}
+input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type='color']::-webkit-color-swatch {
+  border: 2px solid var(--color-line);
+  border-radius: 12px;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.22s ease-out both;
+}
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse-dot {
+  animation: pulse-dot 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

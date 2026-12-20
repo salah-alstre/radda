@@ -1,0 +1,15 @@
+{
+  "label": "after-webcodecs",
+  "browser": "chromium",
+  "date": "2026-12-19T11:14:45.971Z",
+  "ms": {
+    "exampleCold": 3835,
+    "exampleReuse": 356,
+    "exampleWarm": 3878,
+    "exampleEngine": "webcodecs",
+    "videoCold": 1820,
+    "videoWarm": 1827,
+    "videoEngine": "webcodecs",
+    "videoFrames": "webcodecs"
+  }
+}

@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules
+dist
+# Copied from node_modules by `npm install` (scripts/copy-ffmpeg-core.mjs)
+public/ffmpeg
+public/ort
+
+# Local settings and secrets (only .env.example is committed)
+.env
+.env.*
+!.env.example
+*.local
+.vercel
+.claude
+
+# Local community database and uploaded test media
+.local/
+
+# Test and audit output
+test-results
+playwright-report
+fixtures/out
+docs/screens
+docs/lighthouse
+docs/assets/readme/raw

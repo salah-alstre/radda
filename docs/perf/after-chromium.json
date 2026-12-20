@@ -1,0 +1,21 @@
+{
+  "label": "after",
+  "browser": "chromium",
+  "date": "2026-12-19T11:27:02.386Z",
+  "ms": {
+    "exampleCold": 3711,
+    "exampleReuse": 320,
+    "exampleWarm": 3630,
+    "exampleEngine": "webcodecs",
+    "exampleTimings": "{\"load\":10,\"render\":110,\"encode\":2620,\"finish\":32}",
+    "videoCold": 2247,
+    "videoWarm": 2380,
+    "videoEngine": "webcodecs",
+    "videoFrames": "webcodecs",
+    "videoTimings": "{\"load\":13,\"render\":1170,\"encode\":317,\"finish\":28}",
+    "stillColdNoCache": 1475,
+    "stillCachedCore": 1026,
+    "stillPreloaded": 517,
+    "stillWarm": 311
+  }
+}

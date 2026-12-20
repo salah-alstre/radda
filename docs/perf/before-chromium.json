@@ -1,0 +1,17 @@
+{
+  "label": "before",
+  "browser": "chromium",
+  "date": "2026-12-19T11:28:11.006Z",
+  "ms": {
+    "exampleCold": 5914,
+    "exampleReuse": 425,
+    "exampleWarm": 5335,
+    "exampleEngine": "ffmpeg-mt",
+    "exampleTimings": "{\"load\":30,\"render\":4311,\"encode\":337,\"finish\":0}",
+    "videoCold": 25369,
+    "videoWarm": 24780,
+    "videoEngine": "ffmpeg-mt",
+    "videoFrames": "seek",
+    "videoTimings": "{\"load\":5,\"render\":23522,\"encode\":434,\"finish\":0}"
+  }
+}
