@@ -1,144 +1,178 @@
-# ردّة (Radda)
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/banner.png">
+    <img src="docs/assets/readme/banner.gif" alt="Radda (ردّة): WhatsApp stickers with your sound, made in the browser" width="100%">
+  </picture>
+</p>
 
-موقع عام مجاني لصنع ملصقات واتساب بصوت: تأخذ لقطة مضحكة من فيديو أو GIF أو صورة، وتضيف صوتك أو مؤثراً، ثم تجهّز ملفاً واحداً تختاره داخل صانع الملصقات في واتساب. كل المعالجة على جهازك: لا حساب، لا اشتراك، لا علامة مائية، لا رفع، ولا واجهات مدفوعة.
+<h3 align="center">Turn a clip, a photo, and your voice into a reaction worth sharing.</h3>
 
-- الموقع العام (عربي على `/` وإنجليزي على `/en/`): الرئيسية، القوالب، الدليل، الخصوصية، الشروط، عن ردّة. الصفحات مُولَّدة مسبقاً وقت البناء من [src/site](src/site).
-- الاستوديو: `/studio/` (المحرر)، و`/projects/` (المحرر مع مكتبة المشاريع)، من [src/App.tsx](src/App.tsx).
-- تطبيق قابل للتثبيت (PWA) مع عمل دون اتصال بعد أول زيارة للاستوديو.
-- النشر: راجع [docs/DEPLOY.md](docs/DEPLOY.md). لم يُنشر الموقع بعد.
+<p align="center">
+  <a href="https://LIVE_DOMAIN/en/"><b>Live site</b></a> ·
+  <a href="https://LIVE_DOMAIN/studio/"><b>Open Studio</b></a> ·
+  <a href="https://LIVE_DOMAIN/en/community/"><b>Explore Community</b></a> ·
+  <a href="https://LIVE_DOMAIN/">العربية</a>
+</p>
 
-## التشغيل المحلي (Windows PowerShell)
+Radda (ردّة, "a comeback") is a free, Arabic-first web studio for **WhatsApp stickers with sound**. Pick a moment from a video, GIF or photo, add a caption, record your voice or choose an effect, and Radda prepares one file that WhatsApp's own sticker maker accepts. Editing and exporting run entirely in your browser: no account, no watermark, no upload. Sharing to the optional **Radda Community** is a separate, deliberate step.
 
-يحتاج Node.js 20 أو أحدث.
+<p align="center">
+  <img src="docs/assets/readme/studio-walkthrough.gif" alt="Importing a clip, typing an Arabic caption and dragging it into place, choosing a sound effect, and previewing the sticker in the Radda studio" width="100%">
+</p>
+
+**Hear an example:** open the [live playground](https://LIVE_DOMAIN/en/#playground) and tap any sticker, or open the [built-in example in the studio](https://LIVE_DOMAIN/studio/?example=1) and press play. The file the studio exported from that example is in this repository: [`demo-sticker.mp4`](docs/assets/readme/demo-sticker.mp4) (512 × 512 H.264 with AAC sound, 3 s, metadata removed).
+
+## How it works
+
+1. **Import** a video, GIF, photo or sticker. Nothing leaves the device.
+2. **Edit**: trim, crop, fit or fill, background removal for stills, effects, and text and shape layers you can drag, resize and rotate on the stage.
+3. **Sound**: keep the clip's own audio, import an audio file, take the sound from another video, record your voice (optionally with a voice effect), or add built-in sound effects as layers on a timeline.
+4. **Prepare for WhatsApp**: the export sheet builds the right file for your project and checks it before offering it.
+5. **Send** from WhatsApp itself: *Stickers → Create*, choose the exported file, then turn on its sound in WhatsApp's editor. The [guide](https://LIVE_DOMAIN/en/guide/) walks through it for iPhone and Android.
+
+## Features
+
+- **Studio**: text, shape and emoji layers, image or color backgrounds, Arabic and Latin fonts (including your own font files), text styles, snapping guides, undo and redo, zoom, a multi-track timeline, templates, and a library of saved projects with search, favorites and backup or restore.
+- **Sound**: original audio extraction across common containers and codecs, local fallback decoding with FFmpeg.wasm, microphone recording with voice effects, effect layers, mute and solo, and a waveform timeline.
+- **Exports**:
+  - MP4: a square H.264 and AAC clip with fast start, sized for WhatsApp's sticker maker.
+  - PNG + M4A: a transparent still with a matching sound file.
+  - Animated or static WebP and Opus audio, checked against WhatsApp's sticker-pack limits, for developers building native packs.
+  - Exports can be cancelled and repeated. A photo or GIF project that only produced a PNG is offered a one-tap MP4 version before posting.
+- **Public site**: Arabic (RTL) at `/` and English at `/en/`. Home, templates, guide, FAQ, privacy, terms and about pages are pre-rendered at build time. Light and dark themes, an installable PWA, and offline use of the studio after its first visit.
+- **Radda Community** (optional):
+  - Opt-in anonymous posting, shown as "مجهول" or "Anonymous".
+  - Search that tolerates Arabic spelling variants, categories, likes, and per-sticker pages with a QR code.
+  - **Edit a copy**: opens a post as a new private project. Plain captions come back as editable text; anything that could hide something underneath stays flattened into the picture.
+  - Recovery codes, report handling, and a moderation dashboard.
+
+## Gallery
+
+| Home (English) | Studio |
+|---|---|
+| <img src="docs/assets/readme/home.png" alt="Radda home page in English" width="100%"> | <img src="docs/assets/readme/studio.png" alt="The Radda studio with a clip, an Arabic caption and a sound effect" width="100%"> |
+| **Community** | **Home (Arabic, RTL)** |
+| <img src="docs/assets/readme/community.png" alt="Radda Community feed with synthetic test posts" width="100%"> | <img src="docs/assets/readme/home-ar.png" alt="Radda home page in Arabic, right to left" width="100%"> |
+
+<p align="center">
+  <img src="docs/assets/readme/mobile-editor.png" alt="The studio on a phone-sized screen with an Arabic caption" width="300">
+</p>
+
+### Remix from the Community
+
+<p align="center">
+  <img src="docs/assets/readme/community-remix.gif" alt="Playing a community sticker, choosing Edit a copy, changing the caption and the sound in a private copy" width="100%">
+</p>
+
+The posts in these captures are synthetic test posts on a local test backend; the yellow banner in the feed says so. Nothing in this repository shows real users or real engagement.
+
+## Privacy, sharing and WhatsApp
+
+- **Local editing.** Media is decoded, edited and encoded in the browser using WebCodecs, FFmpeg.wasm and ONNX Runtime Web. Projects are stored in the browser's IndexedDB. The site makes no third-party requests: no CDN, no analytics, no tracking.
+- **Opt-in sharing.** Opening the publish panel, choosing *Public*, saving, exporting, sharing and cancelling never upload anything. A post is created only when you press **Publish** after confirming you have the rights to the content. Publishing is never queued in the background, including by the service worker.
+- **What "anonymous" means.** Posts show no name. The server stores a random guest cookie (`radda_guest`, HttpOnly), keeps only hashes of guest IDs and recovery codes, and uses salted, daily-rotated hashes of client addresses for rate limits. It is not a guarantee against everything: whatever is visible or audible in a sticker is public, people can download a public sticker, and the hosting providers process requests as any web host does.
+- **WhatsApp.** Radda has no "Add to WhatsApp" button because browsers have no official way to add stickers to WhatsApp. You choose the exported file inside WhatsApp's own sticker maker. A share sheet closing is not treated as proof that anything was sent or added. Sticker sounds depend on your WhatsApp version and account; see [docs/WHATSAPP_NOTES.md](docs/WHATSAPP_NOTES.md).
+
+## Quick start (Windows PowerShell)
+
+Requires Node.js 22.18 or newer.
 
 ```powershell
+git clone https://github.com/salah-alstre/radda.git
+cd radda
 npm install
-```
-
-```powershell
 npm run dev
 ```
 
-افتح `http://localhost:5173`. أمر `npm install` ينسخ ملفات FFmpeg.wasm إلى `public/ffmpeg` تلقائياً. إن لم يحدث ذلك فشغّل `node scripts/copy-ffmpeg-core.mjs`.
+Open http://localhost:5173. `npm install` copies the FFmpeg.wasm and ONNX Runtime files into `public/` (they are not committed).
 
-نسخة الإنتاج كما ستُستضاف:
+To try the production build:
 
 ```powershell
 npm run build
-```
-
-```powershell
 npm run preview
 ```
 
-ثم افتح `http://localhost:4173`.
+### Studio only, or with the Community backend
 
-## التجربة على الهاتف (HTTPS)
+- **Studio only (default).** With no database configured, the site and studio work fully, and the Community shows "unavailable".
+- **Local Community.** Copy `.env.example` to `.env.local`. With `RADDA_LOCAL_DB` set, `npm run dev` and `npm run preview` start a real Postgres (PGlite) inside the Vite server and store media on disk under `.local/`. No accounts are needed. Create a local moderator with `npm run community:admin -- <username>` while the dev server is stopped; the password is typed without echo.
 
-الميكروفون والمشاركة يحتاجان HTTPS أو localhost. على نفس شبكة Wi-Fi:
+## Stack
 
-```powershell
-npm run build
-```
+- **App:** React 19, TypeScript (strict), Vite 8 (multi-page, pre-rendered), Tailwind CSS 4, lucide-react, idb.
+- **Media:** WebCodecs via [mediabunny](https://github.com/Vanilagy/mediabunny), [FFmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (single- and multi-threaded cores), [ONNX Runtime Web](https://onnxruntime.ai/) with the U²-Net (u2netp) model for background removal, gifuct-js.
+- **Community API:** a single web-standard `fetch` handler ([server/api.ts](server/api.ts)) bundled into one Vercel function ([api/index.js](api/index.js)). Postgres via [postgres](https://github.com/porsager/postgres) with row-level security, private object storage (Supabase Storage, or local files in development).
+- **Tests:** Vitest, Playwright (Chromium and WebKit), ffprobe and ffmpeg checks on exported files, Lighthouse.
 
-```powershell
-npm run preview:https
-```
+## Configuration
 
-افتح العنوان الظاهر بعد `Network` على الهاتف، مثل `https://192.168.1.20:4173`. الشهادة محلية موقّعة ذاتياً، فاقبل تحذير المتصفح مرة واحدة. وإذا سأل جدار حماية Windows فاسمح لـ Node على الشبكة الخاصة. للتطوير الحي استخدم `npm run dev:https`.
+All variables are server-side. None are exposed to the browser bundle. See [.env.example](.env.example) for the full list with comments.
 
-## الاستضافة الثابتة
+| Variable | Example (safe placeholder) | Purpose |
+|---|---|---|
+| `DATABASE_URL` *or* `POSTGRES_URL` | `postgresql://postgres.<ref>:<password>@<pooler-host>:6543/postgres` | Postgres connection (transaction pooler). `POSTGRES_URL` is what the Supabase integration on Vercel adds. |
+| `SUPABASE_URL` | `https://<project-ref>.supabase.co` | Storage API base URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | `<service-role-key>` | Server-only key for the private bucket. Never prefix it with `VITE_`. |
+| `STORAGE_BUCKET` | `community` | Private bucket name, created automatically on first upload if missing |
+| `STORAGE_DRIVER` | `supabase` or `fs` | Defaults to `supabase` when the two Supabase variables exist, otherwise `fs` (local only) |
+| `CRON_SECRET` | `<random string>` | Authorizes the daily `/api/cron/cleanup` job |
+| `RATE_SALT` | `<random string>` | Salt for rate-limit hashes (derived from the service key if unset) |
+| `RADDA_AUTO_MIGRATE` | `1` | Apply pending migrations on first request (set `0` to migrate only from the CLI) |
+| `LIMIT_*` | see `.env.example` | Posting, storage and abuse limits |
+| `RADDA_LOCAL_DB` | `.local/pglite` or `memory` | Local development database (ignored on Vercel) |
 
-مجلد `dist/` موقع ثابت كامل، ويمكن رفعه إلى أي استضافة ثابتة تعمل عبر HTTPS.
-- الرؤوس (COOP/COEP وسياسة CSP وغيرها) معرّفة في [vercel.json](vercel.json)، ومنه يُولَّد `dist/_headers` لـ Netlify، وتستخدمها `npm run preview` أيضاً. مع COOP/COEP يعمل مرمّز FFmpeg متعدد الخيوط (أسرع)، وبدونها يعمل الموقع تلقائياً بالمرمّز أحادي الخيط. التفاصيل في [docs/DEPLOY.md](docs/DEPLOY.md).
-- ملفات `ffmpeg/*.wasm` حجمها نحو 31 ميغابايت لكل نسخة، وتُحمَّل عند أول تجهيز فقط ثم تُخزَّن مؤقتاً.
-- لا يوجد أي طلب لخادم خارجي: لا CDN ولا تتبّع ولا معالجة عن بُعد.
+### Database and storage
 
-## طريقتا إرسال الملصق
+- The schema lives in [server/migrations](server/migrations). Migrations are forward-only, recorded in `radda.migrations`, and applied under an advisory lock by the function on first use or with `npm run community:migrate`.
+- Tables live in a `radda` schema that Supabase's public REST API does not expose. Each request runs as a restricted `radda_api` role with row-level security deciding what it may read or change.
+- Uploads land in `incoming/`, are checked server-side (container, codec, duration, dimensions, frame count, size, metadata) and only then move to `posts/`.
+- The first moderator is created from a terminal against the production database: `npm run community:admin -- <username> --env <file>`, where the file is a local, git-ignored copy of the production settings (for example from `vercel env pull`). The password is entered without echo and only its scrypt hash is stored. There is no public admin registration.
 
-**1. مقطع MP4 واحد بالصوت (الأسهل):** فيديو أو GIF أو صورة تُصدَّر كمقطع مربع H.264/yuv420p + AAC مع fast start.
-- آيفون: "تنزيل"، ثم تطبيق الملفات ← التنزيلات ← مشاركة ← حفظ الفيديو (أو "مشاركة" ← حفظ الفيديو). في واتساب افتح الملصقات ← إنشاء ← اختر المقطع، ثم اضغط زر الصوت واختر "الصوت الأصلي"، وعاين ثم أرسل.
-- أندرويد: "تنزيل" (يظهر في المعرض)، ثم الخطوات نفسها داخل واتساب.
-- إرسال MP4 من زر المرفقات يرسله فيديو عادياً وليس ملصقاً.
+The operator guide, in Arabic, covers limits, costs, moderation and retention: [docs/COMMUNITY.md](docs/COMMUNITY.md).
 
-**2. صورة شفافة + ملف صوت:** للصور الثابتة. يُصدَّر PNG شفاف 512×512 للصور وملف M4A مقصوص للملفات، وللاثنين نفس الاسم. في صانع الملصقات اختر الصورة، ثم افتح زر الصوت واستورد ملف M4A إن كانت نسختك تتيح ذلك. يُجهَّز أيضاً MP4 مدمج من الصورة والصوت بخلفية تختار لونها، لأن MP4 لا يحفظ الشفافية، فتبقى الطريقة الأولى متاحة.
-
-ردّة لا يملك زر "أضف إلى واتساب": لا توجد آلية رسمية للمتصفح لذلك، فإضافة الحزم في واتساب تتطلب تطبيقاً أصلياً. ونافذة المشاركة لا تثبت أن الملف أُرسل أو أُضيف. التفاصيل في [docs/WHATSAPP_NOTES.md](docs/WHATSAPP_NOTES.md).
-
-## التصدير المتقدم (للمطورين)
-
-داخل نافذة التجهيز، قسم "متقدم": ملف WebP بحجم 512×512 (ثابت حتى 100 KB أو متحرك حتى 500 KB، الإطار ≥ 8 ms، المدة ≤ 10 ث)، وصوت Opus أحادي في Ogg بامتداد `.opus` (حتى 256 KB و10 ث، طوابع زمنية متصلة، loudnorm). يقلّل ردّة الجودة ثم معدل الإطارات حتى تتحقق الحدود، ويعرض تقرير الفحص. هذه ملفات لحزمة ملصقات أصلية، ولا تُضاف من المتصفح.
-- **حزمة الملصقات الأصلية** حسب مستودع WhatsApp الرسمي تحتاج من 3 إلى 30 ملصقاً، كلها ثابتة أو كلها متحركة، وأيقونة 96×96 (≤ 50 KB)، وتطبيق أندرويد أو iOS يضيفها. هذا الشرط خاص بالحزم فقط ولا يُفرض على الملصق الواحد في ردّة.
-
-## الأعطال الشائعة
-
-| المشكلة | الحل |
-|---|---|
-| صورة HEIC لا تفتح (كروم/ويندوز) | في الآيفون: الإعدادات ← الكاميرا ← التنسيقات ← "الأكثر توافقاً"، أو شاركها JPEG، أو خذ لقطة شاشة |
-| فيديو HEVC/H.265 لا يُقرأ | زر "حوّله محلياً" يحوّله إلى H.264 على جهازك، أو صدّره من الهاتف بصيغة متوافقة |
-| صوت المقطع لم يُقرأ | "استخرج الصوت محلياً" في تبويب الصوت |
-| رُفض الميكروفون | اسمح به لهذا الموقع من إعدادات المتصفح؛ يحتاج HTTPS |
-| توقف المتصفح أثناء التجهيز | فعّل "وضع الذاكرة المنخفضة" (384 بكسل و15 إطاراً/ث) أو قصّر المدة |
-| امتلأت مساحة التخزين | احذف مشاريع من "مشاريعي" |
-| لا يظهر زر الصوت في واتساب | حدّث واتساب؛ توفر الميزة يختلف حسب الجهاز والحساب. اختر المقطع من "إنشاء" في قائمة الملصقات، لا من المرفقات |
-| اختفت المشاريع | المشاريع محفوظة في متصفحك فقط (IndexedDB)، ومسح بيانات المتصفح يحذفها. "مسح بياناتي" يحذفها عمداً |
-
-## الاختبارات
+## Tests
 
 ```powershell
 npm run lint
-```
-
-```powershell
 npm run typecheck
-```
-
-```powershell
 npm test
-```
-
-```powershell
-npm run build
-```
-
-```powershell
 npm run fixtures
-```
-
-```powershell
 npx playwright install chromium webkit
-```
-
-```powershell
 npm run e2e
 ```
 
-```powershell
-npm run verify:media
-```
+- `npm test` runs the unit tests and the Community API tests against a real Postgres (PGlite): row-level security, ownership, moderation, rate limits, uploads and cleanup.
+- `npm run e2e` runs against the production build with production headers:
+  - Desktop and phone emulation in Chromium and WebKit.
+  - Two independent browser sessions against a local Community backend.
+  - Every exported file is decoded with ffprobe and ffmpeg to check dimensions, codecs, duration, fast start, sound and timing.
+  - A check that the studio makes no external requests.
+- Phone projects are browser emulation on a desktop, not real devices.
 
-- `npm run fixtures` يولّد ملفات اختبار حتمية: وميض ونغمة عند الثانية 1، ونغمة 440 هرتز تُستبدل بـ 1500، وPNG شفاف، وGIF، وHEVC، وملف تالف، وصوت ميكروفون محاكى.
-- اختبارات E2E تعمل على نسخة الإنتاج (العامل وWASM)، وتفحص الملفات الناتجة بـ ffprobe/ffmpeg: الأبعاد، الترميز، المدة، fast start، وجود الصوت، تطابق الوميض والنغمة ضمن 100 ms، غياب النغمة القديمة، شفافية PNG، عدم وجود edit list في M4A، وحدود WebP/Opus. وتتحقق أيضاً من أن كل طلبات الشبكة محلية.
-- Chromium وWebKit هنا محاكاة متصفح على Windows وليست أجهزة حقيقية.
+## Deployment
 
-## قائمة فحص على جهاز حقيقي (لم تُنفَّذ بعد)
+The site is a static build (`dist/`) plus one function (`api/index.js`). [vercel.json](vercel.json) holds the build settings, rewrites, security headers (CSP, COOP/COEP for multi-threaded FFmpeg), cache rules and the daily cleanup cron.
 
-نفّذها بنفسك على آيفون وأندرويد، وأرسل لنفسك (محادثة "أنا" أو رقمك):
+1. Import the repository into Vercel. The settings come from `vercel.json`.
+2. For the Community, add Supabase from the Vercel Marketplace (or set the variables above), plus `CRON_SECRET`.
+3. Deploy, then create the first moderator as described above. The dashboard is at `/admin/community/`.
 
-1. [ ] افتح الموقع عبر HTTPS واضغط "جرّب مثال" ثم شغّل المعاينة: هل يُسمع الصوت مع الوميض؟
-2. [ ] "جهّز لواتساب" ← مقطع MP4 ← "تنزيل". آيفون: من الملفات احفظه إلى الصور. أندرويد: تأكد أنه في المعرض.
-3. [ ] في واتساب: الملصقات ← إنشاء ← اختر المقطع. هل يظهر زر الصوت؟ اختر "الصوت الأصلي".
-4. [ ] أرسله لنفسك: هل يظهر **ملصقاً** (بلا فقاعة فيديو) مع زر سمّاعة؟
-5. [ ] اضغط السمّاعة: هل تسمع الصوت المختار كاملاً وفي توقيته؟
-6. [ ] كرّر مع صورة PNG + ملف M4A (الطريقة الثانية): هل يتيح واتساب استيراد ملف صوتي؟
-7. [ ] جرّب "مشاركة" بدلاً من "تنزيل"، وسجّل صوتك من الميكروفون، وأعد فتح مشروع محفوظ.
-8. [ ] اختبر الهاتف بالوضع الأفقي، ومع لوحة المفاتيح عند كتابة نص.
+**Rollback.** In Vercel, open *Deployments*, pick the previous production deployment and choose *Instant Rollback*. To take only the Community offline, pause posting from the moderation dashboard, or remove the database variable and redeploy: the site and studio keep working, and the Community shows "unavailable". More detail is in [docs/DEPLOY.md](docs/DEPLOY.md).
 
-## القيود المعروفة
+## Limitations
 
-- لم يُختبر أي شيء داخل تطبيق واتساب نفسه. خطوات "إنشاء" وزر الصوت مكتوبة حسب وصف الميزة، والمستودع الرسمي لا يشرح صانع الملصقات داخل التطبيق.
-- الأجهزة الحقيقية لم تُختبر: الآيفون والأندرويد جُرّبا بمحاكاة Playwright فقط (WebKit وChromium).
-- ملف M4A بلا edit list (كما يطلب واتساب) يبدأ صوته متأخراً نحو 21 ms بسبب تهيئة AAC.
-- HEIC لا يُقرأ في المتصفحات التي لا تدعمه، ويُعرض حل عملي بدلاً من التحويل.
-- فك ترميز GIF/WebP المتحرك محدود بـ 10 ثوانٍ و300 إطار (120 في وضع الذاكرة المنخفضة).
-- المرمّز متعدد الخيوط يحتاج رؤوس COOP/COEP؛ بدونها يعمل أحادي الخيط وأبطأ.
+- Nothing has been tested inside the WhatsApp app or on physical phones by this project. iPhone and Android coverage is browser emulation.
+- Sticker sounds in WhatsApp depend on the app version and rollout; older versions add the sticker without sound.
+- HEIC photos open only in browsers that decode HEIC. Radda suggests a workaround instead of converting.
+- Animated GIF and WebP decoding is capped at 10 seconds and 300 frames (120 in low-memory mode).
+- Multi-threaded encoding needs cross-origin isolation headers; without them Radda falls back to a slower single-threaded encoder.
+- The Community runs on free tiers with fixed limits, and a free Supabase project pauses after a week without activity. Removed posts can stay in a CDN or browser cache for up to five minutes, and copies people downloaded cannot be recalled.
+
+## Credits
+
+- U²-Net by Xuebin Qin et al. (Apache-2.0), ONNX export from [rembg](https://github.com/danielgatis/rembg) (MIT). Details in [public/models/README.md](public/models/README.md).
+- FFmpeg.wasm, mediabunny, ONNX Runtime Web, and fonts from [Fontsource](https://fontsource.org/) (Tajawal, Cairo, Changa, Lalezar, Reem Kufi, Amiri, Alexandria, Readex Pro, Anton, Bangers, Permanent Marker), each under its own license.
+- Radda is independent and not affiliated with WhatsApp or Meta.
+
+The Arabic version of the original project notes is in [docs/README.ar.md](docs/README.ar.md).
