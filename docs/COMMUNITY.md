@@ -70,7 +70,7 @@ values ('community', 'community', false, 3145728, array['video/mp4','image/webp'
 - أضف المتغيرات في Settings → Environment Variables (Production وPreview منفصلين).
 - **الأسهل:** أضف Supabase من Vercel Marketplace (الخطة المجانية) واربطه بالمشروع؛ يضيف `POSTGRES_URL` و`SUPABASE_URL` و`SUPABASE_SERVICE_ROLE_KEY` تلقائيًا، والخادم يقرأها مباشرة. أضف بنفسك `CRON_SECRET` فقط.
 - عند أول طلب تطبّق الدالة الترحيلات غير المطبّقة (تحت قفل، للأمام فقط، دون حذف)، وتنشئ الحاوية `community` خاصة إن لم توجد. لتعطيل ذلك: `RADDA_AUTO_MIGRATE=0` ثم `npm run community:migrate`.
-- **أول مشرف:** على جهازك اسحب إعدادات الإنتاج إلى ملف محلي غير مرفوع (مثل `vercel env pull .env.production.local`)، ثم `npm run community:admin -- <اسم> --env .env.production.local`، واكتب كلمة المرور (لا تظهر ولا تُحفظ إلا بصمتها)، ثم احذف الملف.
+- **أول مشرف:** من Vercel → Storage → قاعدة Supabase → تبويب ‎.env.local انسخ سطر `POSTGRES_URL` إلى ملف محلي غير مرفوع داخل مجلد المشروع (مثل `.env.admin.local`؛ لا يعمل `vercel env pull` هنا لأن قيم التكامل الحساسة تُسحب فارغة)، ثم `npm run community:admin -- <اسم> --env .env.admin.local`، واكتب كلمة المرور (لا تظهر ولا تُحفظ إلا بصمتها)، ثم احذف الملف.
 - **Netlify** يخدم الموقع الثابت فقط؛ المجتمع يحتاج الدالة (Vercel، أو أي منصة تشغّل `server/api.ts`).
 
 ## 6) الحدود والتكلفة

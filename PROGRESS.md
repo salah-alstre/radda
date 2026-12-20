@@ -254,6 +254,22 @@ Verified on this machine:
   - Reads `POSTGRES_URL`, stripping `supa=` and keeping `sslmode`.
 - README media recorded by `scripts/capture-readme.mjs` (generated clip, synthetic posts on a local test backend).
 
-Not done or not verified: production deployment, hosted Supabase, live-site checks, physical devices, WhatsApp.
+### Production (2026-12-20)
 
-Next exact action: Vercel team access approval → `create_git_project` for `salah-alstre/radda` → Supabase via Marketplace → verify the deployment, then promote → patch the README `LIVE_DOMAIN` → push.
+- Vercel project `radda` (team error-25s-projects), Git-linked to the private repository; pushes to `main` deploy to production. Domain: https://radda.vercel.app. Functions run in `fra1`.
+- Supabase (free plan) connected through the Vercel Marketplace; `CRON_SECRET` set as a sensitive variable.
+- Fixed on the way:
+  - `trailingSlash` redirected every `/api/...` call before the rewrite. It was replaced by an explicit page redirect that skips `/api` and files; this was checked on a preview first.
+  - Storage accepts the newer `sb_secret_` keys and logs storage failures with their status.
+  - The bucket now allows the `application/octet-stream` type used for uploads before they are checked, and an existing bucket is updated to the expected private settings.
+- Live checks on https://radda.vercel.app, signed out:
+  - Pages return 200 (ar/en, studio, guide, community, admin shell), and so do robots and the sitemap.
+  - Security headers are present, and `crossOriginIsolated` is true in the studio.
+  - Status returns `available:true`.
+  - `/api/_dev/*` returns 404, admin APIs return 403 without a session, the cron returns 401 without its secret, and a cross-origin POST returns 403.
+- Live write test:
+  - Exported the built-in example and published it through the real UI (post `published`).
+  - The media was served (video/mp4), the permalink returned 200, and the owner delete returned 200.
+  - Afterwards the post returned 404 and the feed was back to 0 posts.
+  - The cron with its secret returned 200.
+- Not done: first moderator account (created by the owner, steps in docs/COMMUNITY.md), physical devices, WhatsApp.

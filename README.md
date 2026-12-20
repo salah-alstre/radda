@@ -113,7 +113,7 @@ All variables are server-side. None are exposed to the browser bundle. See [.env
 |---|---|---|
 | `DATABASE_URL` *or* `POSTGRES_URL` | `postgresql://postgres.<ref>:<password>@<pooler-host>:6543/postgres` | Postgres connection (transaction pooler). `POSTGRES_URL` is what the Supabase integration on Vercel adds. |
 | `SUPABASE_URL` | `https://<project-ref>.supabase.co` | Storage API base URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | `<service-role-key>` | Server-only key for the private bucket. Never prefix it with `VITE_`. |
+| `SUPABASE_SERVICE_ROLE_KEY` *or* `SUPABASE_SECRET_KEY` | `<service-role-key>` | Server-only key for the private bucket (legacy JWT or `sb_secret_` key). Never prefix it with `VITE_`. |
 | `STORAGE_BUCKET` | `community` | Private bucket name, created automatically on first upload if missing |
 | `STORAGE_DRIVER` | `supabase` or `fs` | Defaults to `supabase` when the two Supabase variables exist, otherwise `fs` (local only) |
 | `CRON_SECRET` | `<random string>` | Authorizes the daily `/api/cron/cleanup` job |
@@ -127,7 +127,7 @@ All variables are server-side. None are exposed to the browser bundle. See [.env
 - The schema lives in [server/migrations](server/migrations). Migrations are forward-only, recorded in `radda.migrations`, and applied under an advisory lock by the function on first use or with `npm run community:migrate`.
 - Tables live in a `radda` schema that Supabase's public REST API does not expose. Each request runs as a restricted `radda_api` role with row-level security deciding what it may read or change.
 - Uploads land in `incoming/`, are checked server-side (container, codec, duration, dimensions, frame count, size, metadata) and only then move to `posts/`.
-- The first moderator is created from a terminal against the production database: `npm run community:admin -- <username> --env <file>`, where the file is a local, git-ignored copy of the production settings (for example from `vercel env pull`). The password is entered without echo and only its scrypt hash is stored. There is no public admin registration.
+- The first moderator is created from a terminal against the production database: `npm run community:admin -- <username> --env <file>`, where the file is a local, git-ignored file holding the production `POSTGRES_URL` (copy it from Vercel → *Storage* → the Supabase database → *.env.local*; `vercel env pull` leaves sensitive integration values empty). Delete the file afterwards. The password is entered without echo and only its scrypt hash is stored. There is no public admin registration.
 
 The operator guide, in Arabic, covers limits, costs, moderation and retention: [docs/COMMUNITY.md](docs/COMMUNITY.md).
 
@@ -158,7 +158,9 @@ The site is a static build (`dist/`) plus one function (`api/index.js`). [vercel
 2. For the Community, add Supabase from the Vercel Marketplace (or set the variables above), plus `CRON_SECRET`.
 3. Deploy, then create the first moderator as described above. The dashboard is at `/admin/community/`.
 
-**Rollback.** In Vercel, open *Deployments*, pick the previous production deployment and choose *Instant Rollback*. To take only the Community offline, pause posting from the moderation dashboard, or remove the database variable and redeploy: the site and studio keep working, and the Community shows "unavailable". More detail is in [docs/DEPLOY.md](docs/DEPLOY.md).
+Pushes to `main` deploy to production automatically; other branches get protected preview deployments that share the production database, so use them for read checks only.
+
+**Rollback.** In Vercel, open *Deployments*, pick the previous production deployment and choose *Instant Rollback*. Database migrations are forward-only and older deployments run against the newer schema, so roll back the code only. To take only the Community offline, pause posting from the moderation dashboard, or remove the database variable and redeploy: the site and studio keep working, and the Community shows "unavailable". More detail is in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Limitations
 
