@@ -99,9 +99,17 @@ export async function fetchMedia(url: string, signal?: AbortSignal): Promise<Blo
 
 // ───────────── publication ─────────────
 
-async function sha256(b: Blob) {
-  const d = await crypto.subtle.digest('SHA-256', await b.arrayBuffer());
-  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
+// Hashes are cached by file identity: the files of an export never change, so the work can start as
+// soon as "Public" is chosen (locally, nothing is sent) and a retry never hashes twice.
+const hashes = new WeakMap<Blob, Promise<string>>();
+export function sha256Of(b: Blob): Promise<string> {
+  let h = hashes.get(b);
+  if (!h) {
+    h = b.arrayBuffer().then(async (buf) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map((x) => x.toString(16).padStart(2, '0')).join(''));
+    h.catch(() => hashes.delete(b));
+    hashes.set(b, h);
+  }
+  return h;
 }
 
 export interface PublishInput {
@@ -129,14 +137,26 @@ export async function publish(
   onProgress: (step: PublishStep, ratio: number) => void,
   signal?: AbortSignal,
   onUpload?: (uploadId: string) => void,
+  /** Measured durations of each part (ms), for diagnostics: hash, create, transfer, finalize. */
+  onTiming?: (part: 'hash' | 'create' | 'transfer' | 'finalize', ms: number) => void,
 ): Promise<PublishResult> {
   onProgress('prepare', 0);
+  const lap = (() => {
+    let t = performance.now();
+    return (part: 'hash' | 'create' | 'transfer' | 'finalize') => {
+      const n = performance.now();
+      onTiming?.(part, Math.round(n - t));
+      t = n;
+    };
+  })();
   const kinds = (Object.keys(input.files) as MediaKind[]).filter((k) => input.files[k]);
   const files: Record<string, { size: number; sha256: string; type: string }> = {};
   for (const k of kinds) {
     const b = input.files[k]!;
-    files[k] = { size: b.size, sha256: await sha256(b), type: b.type };
+    files[k] = { size: b.size, sha256: await sha256Of(b), type: b.type };
   }
+  signal?.throwIfAborted();
+  lap('hash');
   const state = await call<UploadState>(
     'POST',
     '/api/community/uploads',
@@ -155,6 +175,7 @@ export async function publish(
     { signal },
   );
   onUpload?.(state.uploadId);
+  lap('create');
   if (state.post) {
     onProgress('done', 1);
     return { publicId: state.post.publicId, status: state.post.status, recoveryCode: null };
@@ -170,11 +191,18 @@ export async function publish(
     onProgress('upload', sent / total);
   }
   signal?.throwIfAborted();
+  lap('transfer');
   onProgress('check', 1);
-  const res = await call<PublishResult>('POST', `/api/community/uploads/${state.uploadId}/publish`, {}, { signal });
+  // Finalising is not abortable from here: once the server may have published, the outcome is
+  // always read back (a cancelled request could otherwise hide a post that exists).
+  const res = await call<PublishResult>('POST', `/api/community/uploads/${state.uploadId}/publish`, {});
+  lap('finalize');
   onProgress('done', 1);
   return res;
 }
+
+/** Where an upload stands (used to settle an interrupted publication before reporting it). */
+export const uploadStatus = (uploadId: string) => call<UploadState>('GET', `/api/community/uploads/${uploadId}`);
 
 /** Abandon an unfinished publication: the server deletes the temporary files. */
 export const cancelUpload = (uploadId: string) => call('DELETE', `/api/community/uploads/${uploadId}`).catch(() => undefined);

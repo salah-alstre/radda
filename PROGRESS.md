@@ -349,3 +349,69 @@ The report came from a screen recording on an iPhone: there was no sound in the 
 ### Not verified
 
 - No physical iPhone was used. The silent-switch cause is supported by the recording and by platform behaviour, but it is not confirmed on a device. A Safari checklist is in the delivery report.
+
+## Export dialog, background publishing, transparent stickers (branch `feat/export-publish-alpha`, 2026-12-21)
+
+Builds on `fix/ios-audio-timeline` (its audio and timeline fixes are kept unchanged).
+
+### Causes, with evidence
+
+- **Empty area in «جهّز لواتساب»:** each category pill held an `sr-only` (absolutely positioned) radio inside a label that was not positioned, so the radio's containing block was the `<dialog>`. That inflated the dialog's own scroll area, and focusing «حيوانات» scrolled the dialog itself.
+  - Measured at 1366×768 on main: dialog scrollTop 945 (scrollHeight 1652 vs 707), header at y = −894.
+  - At 390×844: scrollTop 1207.
+- **White side bars in the MP4:** an MP4 cannot carry transparency, and the matte colour defaulted to white, with no other choice offered at export.
+- **Animated WebP "transparency":** the WebP encoder crops each frame to its opaque area (the margins are uncovered canvas). It also writes an opaque **white** background hint and no alpha flag, so any decoder that follows the hint paints the margins white.
+- **Publishing tied to the sheet:** the request lived in `PublishPanel` and was aborted on unmount, so closing the sheet cancelled it. The poster was made only after the tap.
+
+### What changed
+
+- **`Modal` (`ui.tsx`, `index.css`):**
+  - The dialog is a clipped flex column with a fixed header and one scrolling body (`min-h-0 flex-1`).
+  - Height is limited by the visual viewport (on-screen keyboards) and the safe areas.
+  - Short content keeps its natural height.
+  - The body's scroll resets only when the step changes.
+  - Category pills are `relative` and show a focus ring.
+- **Background publishing:**
+  - `lib/publishJob.ts` holds one studio-level job: a snapshot of the exact files and form values, the same client key on retry, and cancellation that reads the upload back before reporting.
+  - A recovery code lost on a retry is reissued. The job is never resumed after a reload, and a warning appears before leaving the page.
+  - `PublishReceipt.tsx` adds the receipt (thumbnail, Prepare / Upload / Check stages, measured or indeterminate progress, download and share, keep editing, new sticker with draft protection, retry, cancel).
+  - It also adds the studio status card, which can be minimised and opens the details sheet.
+  - `makePoster` is bounded by timeouts and abort, cached per file and prepared when «عام» is chosen. Hashes are cached per file as well.
+- **Transparent stickers:**
+  - When the composition has see-through areas, the sheet offers «ملصق شفاف»: a WebP with real alpha (animated if it moves) and the sound as a separate, labelled M4A.
+  - `AlphaPlayer` drives the picture from the sound's clock.
+  - `markAnimatedAlpha` sets the alpha flag and makes the background hint transparent.
+  - The MP4 fill is chosen in the sheet: colour, blur, or crop to fill. A live preview of the exact opaque frame and a visible crop outline are shown, and the choice can be undone. It is stored in `edit.matteMode`, so cached results are invalidated.
+- **Community:**
+  - New media kinds `alpha` and `sound` (representation version 2).
+  - Server validation walks every WebP chunk and requires real transparency. It also checks 512×512, ≤ 500 KB, ≤ 10.5 s, ≤ 630 frames and no metadata. The M4A must hold exactly one AAC track.
+  - Transparent posts are supported in the feed, the detail page, downloads (WebP + M4A), remix (the transparent picture with its sound as the main sound) and the moderator previews.
+  - Old MP4 posts are unchanged.
+
+### Tests
+
+- `tests/e2e/transparent.spec.ts` decodes the downloaded files of a portrait clip that contains white (`scripts/make-transparency-fixtures.mjs`):
+  - Alpha 0 in the margins and opaque white inside, in every frame.
+  - Composites over dark and bright backgrounds.
+  - The 440 Hz sound file.
+  - Picture and sound in sync in the preview.
+  - The exact MP4 colour, blur and crop fills, plus undo and cache invalidation.
+  - No offer for an opaque project.
+- `tests/e2e/publish.community.spec.ts` uses a 10 s delayed finalize. It covers:
+  - Feedback within 200 ms.
+  - Editing during the upload.
+  - Exactly one post after close, reopen and reload.
+  - Failure then retry.
+  - Cancel while uploading.
+  - Cancel while finalising (the real outcome is reported).
+  - Pending review.
+  - Transparent posts end to end, including the server refusing fake transparency.
+  - A phone layout case.
+- `tests/e2e/dialog.community.spec.ts` runs at 1366×768, 1920×1080, 1440×1600, 390×844 and 360×740, in both RTL and LTR, with keyboard and 125% zoom. It also covers the other Modal dialogs and the phone layout.
+- `tests/unit/transparency.test.ts` covers the alpha patch, the server WebP validation and the fill logic.
+
+### Not verified
+
+- No physical phone was used, and WhatsApp itself was not tested.
+- Playwright WebKit on Windows has no video decoding, so the iPhone emulation skips the cases that need an export first.
+

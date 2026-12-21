@@ -13,7 +13,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
-    "fixtures": "node scripts/make-fixtures.mjs && node scripts/make-audio-fixtures.mjs",
+    "fixtures": "node scripts/make-fixtures.mjs && node scripts/make-audio-fixtures.mjs && node scripts/make-transparency-fixtures.mjs",
     "e2e": "playwright test",
     "verify:media": "node scripts/verify-media.mjs",
     "community:migrate": "node scripts/community.mjs migrate",

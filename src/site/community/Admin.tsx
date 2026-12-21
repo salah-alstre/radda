@@ -1,5 +1,6 @@
 // /admin/community/: moderation. Every request is verified on the server (admin session cookie,
 // scrypt password set with `npm run community:admin`); this page holds no secret and decides nothing.
+import { AlphaPlayer } from '../../components/AlphaPlayer';
 import { useCallback, useEffect, useState } from 'react';
 import { LogOut, RefreshCw } from 'lucide-react';
 import { cx } from '../Chrome';
@@ -15,6 +16,8 @@ interface Report {
   created_at: string;
   post_status: string | null;
   title: string | null;
+  transparent?: boolean;
+  with_sound?: boolean;
   total: number;
 }
 interface AdminPost {
@@ -25,7 +28,7 @@ interface AdminPost {
   publishedAt: string;
   likes: number;
   uses: number;
-  media: { sticker: string; poster: string };
+  media: { sticker: string; poster: string; alpha?: string | null; sound?: string | null };
   parent: { publicId: string } | null;
 }
 interface Audit {
@@ -251,7 +254,18 @@ function Panel({ t, lang, settings, onSettings, onOut }: { t: (typeof T)['ar']; 
   );
 }
 
-function Preview({ src }: { src: string }) {
+function Preview({ src, alpha, sound }: { src: string; alpha?: string | null; sound?: string | null }) {
+  const [on, setOn] = useState(false);
+  // A transparent post: the exact WebP over a checkerboard, playable with its sound.
+  if (alpha)
+    return (
+      <div className="flex w-40 flex-col gap-1">
+        <AlphaPlayer visual={alpha} sound={sound ?? null} playing={on} onEnded={() => setOn(false)} className="checker w-40 rounded-xl" testid="admin-alpha" />
+        <button type="button" onClick={() => setOn((v) => !v)} className="min-h-9 rounded-full border border-line text-sm">
+          {on ? '❚❚' : '▶'} WebP{sound ? ' + M4A' : ''}
+        </button>
+      </div>
+    );
   return <video src={src} controls playsInline preload="none" className="aspect-square w-40 rounded-xl bg-black" />;
 }
 
@@ -265,7 +279,7 @@ function Reports({ t, lang, act }: { t: (typeof T)['ar']; lang: Lang; act: (path
     <ul className="flex flex-col gap-3" data-testid="admin-reports">
       {list.map((r) => (
         <li key={r.id} className="flex flex-wrap gap-4 rounded-2xl border border-line p-3" data-testid="admin-report">
-          <Preview src={`/api/community/media/${r.public_id}/sticker`} />
+          <Preview src={`/api/community/media/${r.public_id}/sticker`} alpha={r.transparent ? `/api/community/media/${r.public_id}/alpha` : null} sound={r.transparent && r.with_sound ? `/api/community/media/${r.public_id}/sound` : null} />
           <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
             <a href={postPath(r.public_id, lang)} className="font-semibold underline-offset-4 hover:underline">
               {r.title ?? r.public_id}
@@ -338,7 +352,7 @@ function Posts({ t, lang, act }: { t: (typeof T)['ar']; lang: Lang; act: (path: 
       <ul className="flex flex-col gap-3" data-testid="admin-posts">
         {(list ?? []).map((p) => (
           <li key={p.publicId} className="flex flex-wrap gap-4 rounded-2xl border border-line p-3" data-testid="admin-post" data-id={p.publicId} data-status={p.status}>
-            {p.status !== 'removed' && <Preview src={p.media.sticker} />}
+            {p.status !== 'removed' && <Preview src={p.media.sticker} alpha={p.media.alpha} sound={p.media.sound} />}
             <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
               <a href={postPath(p.publicId, lang)} className="font-semibold underline-offset-4 hover:underline">
                 {p.title}

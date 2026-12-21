@@ -7,6 +7,7 @@ import { REPORT_REASONS } from '../../lib/communityTypes';
 import { COMMUNITY_COPY, fmt, type CommunityCopy } from '../../lib/communityCopy';
 import { CommunityError, fetchMedia, isFavorite, permalink, recordUse, report, setLike, subscribeLists, toggleFavorite } from '../../lib/community';
 import { downloadFile } from '../../lib/share';
+import { AlphaPlayer } from '../../components/AlphaPlayer';
 import { pathFor, postPath, STUDIO, type Lang } from '../routes';
 import { cx } from '../Chrome';
 
@@ -40,10 +41,12 @@ export function StickerPlayer({ post, k, size = 'card', instanceId }: { post: Pu
   const on = current === id;
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const alpha = post.media.alpha;
 
   const toggle = () => {
     if (on) return stopAll();
     stopAll();
+    // A transparent sticker's player stops when it unmounts (its picture follows its sound).
     playing = { id, stop: () => video.current?.pause() };
     emitPlay();
   };
@@ -62,9 +65,10 @@ export function StickerPlayer({ post, k, size = 'card', instanceId }: { post: Pu
   useEffect(() => () => void (playing?.id === id && stopAll()), [id]);
 
   return (
-    <div ref={box} className={cx('relative aspect-square overflow-hidden rounded-2xl bg-[#0d1210]', size === 'large' && 'rounded-3xl')}>
+    <div ref={box} className={cx('relative aspect-square overflow-hidden rounded-2xl', alpha ? 'checker' : 'bg-[#0d1210]', size === 'large' && 'rounded-3xl')} data-transparent={alpha ? '1' : undefined}>
       <img src={post.media.poster} alt="" width={256} height={256} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
-      {on && (
+      {on && alpha && <AlphaPlayer visual={alpha} sound={post.media.sound ?? null} playing onEnded={() => stopAll()} className="absolute inset-0 checker" testid="sticker-alpha" />}
+      {on && !alpha && (
         <video
           ref={video}
           src={post.media.sticker}
@@ -210,19 +214,25 @@ export function CopyLinkButton({ id, k, lang }: { id: string; k: CommunityCopy; 
 export function UseActions({ post, k, lang }: { post: PublicPost; k: CommunityCopy; lang: Lang }) {
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
   const [msg, setMsg] = useState('');
-  const file = useRef<File | null>(null);
-  const getFile = async () => {
-    if (!file.current) {
-      const blob = await fetchMedia(post.media.sticker);
-      file.current = new File([blob], `radda-${post.publicId}.mp4`, { type: 'video/mp4' });
+  const files = useRef<File[] | null>(null);
+  const alpha = post.media.alpha;
+  // A transparent post is two files: the WebP picture (no sound) and its M4A sound.
+  const getFiles = async () => {
+    if (!files.current) {
+      if (alpha) {
+        const out = [new File([await fetchMedia(alpha)], `radda-${post.publicId}-sticker.webp`, { type: 'image/webp' })];
+        if (post.media.sound) out.push(new File([await fetchMedia(post.media.sound)], `radda-${post.publicId}-sound.m4a`, { type: 'audio/mp4' }));
+        files.current = out;
+      } else files.current = [new File([await fetchMedia(post.media.sticker)], `radda-${post.publicId}.mp4`, { type: 'video/mp4' })];
     }
-    return file.current;
+    return files.current;
   };
   const download = async () => {
     setBusy('download');
     setMsg('');
     try {
-      downloadFile(await getFile());
+      const fs = await getFiles();
+      for (const [i, f] of fs.entries()) setTimeout(() => downloadFile(f), i * 400); // browsers drop back-to-back downloads
       setMsg(k.downloaded);
       void recordUse(post.publicId, 'download');
     } catch (e) {
@@ -236,12 +246,12 @@ export function UseActions({ post, k, lang }: { post: PublicPost; k: CommunityCo
     setBusy('share');
     setMsg('');
     try {
-      const f = await getFile();
-      if (!navigator.canShare?.({ files: [f] })) {
+      const fs = await getFiles();
+      if (!navigator.canShare?.({ files: fs })) {
         setMsg(k.shareFailed);
         return;
       }
-      await navigator.share({ files: [f] });
+      await navigator.share({ files: fs });
       // The share sheet closed; that is all a web page can know.
       setMsg(k.shareOpened);
     } catch (e) {
@@ -253,7 +263,7 @@ export function UseActions({ post, k, lang }: { post: PublicPost; k: CommunityCo
   return (
     <div className="flex flex-col gap-2" data-testid="use-actions">
       <button type="button" onClick={download} disabled={!!busy} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-emerald px-5 font-semibold text-on-emerald disabled:opacity-60" data-testid="use-download">
-        <Download size={18} aria-hidden="true" /> {busy === 'download' ? k.downloading : k.download}
+        <Download size={18} aria-hidden="true" /> {busy === 'download' ? k.downloading : alpha ? (post.media.sound ? k.downloadTransparent : k.downloadTransparentSilent) : k.download}
       </button>
       <div className="grid grid-cols-2 gap-2">
         <a href={`${pathFor('guide', lang)}#whatsapp`} className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-line px-3 text-sm hover:border-emerald/50" data-testid="use-guide">
@@ -265,7 +275,9 @@ export function UseActions({ post, k, lang }: { post: PublicPost; k: CommunityCo
           </button>
         )}
       </div>
-      <p className="text-xs text-mute">{k.shareIsVideo}</p>
+      <p className="text-xs text-mute" data-testid="use-contents">
+        {alpha ? (post.media.sound ? k.transparentFiles : k.transparentFileSilent) : k.shareIsVideo}
+      </p>
       <p className="min-h-5 text-sm text-ink-2" role="status" data-testid="use-status">
         {msg}
       </p>

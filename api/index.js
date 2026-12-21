@@ -2107,7 +2107,8 @@ function supabaseStorage(url, key, bucket) {
 			"video/mp4",
 			"image/webp",
 			"image/png",
-			"image/jpeg"
+			"image/jpeg",
+			"audio/mp4"
 		]
 	};
 	let ready = null;
@@ -10908,6 +10909,13 @@ const REPORT_REASONS = [
 	"owner-request",
 	"other"
 ];
+const MEDIA_KINDS = [
+	"sticker",
+	"poster",
+	"base",
+	"alpha",
+	"sound"
+];
 const LIMITS = {
 	titleMax: 60,
 	tagMax: 24,
@@ -10916,6 +10924,8 @@ const LIMITS = {
 	captionTextMax: 80,
 	stickerBytes: 3145728,
 	posterBytes: 204800,
+	alphaBytes: 512e3,
+	soundBytes: 409600,
 	durationMs: 10500,
 	reportDetailsMax: 1e3,
 	pageSize: 24
@@ -11069,14 +11079,154 @@ function validateImage(b) {
 		height
 	};
 }
+const WEBP_CHUNKS = /* @__PURE__ */ new Set([
+	"VP8X",
+	"ANIM",
+	"ANMF",
+	"ALPH",
+	"VP8 ",
+	"VP8L"
+]);
+/**
+* Transparent sticker: a 512×512 WebP that really carries alpha, still or animated, ≤ 500 KB,
+* ≤ 10.5 s and ≤ 630 frames. Every chunk is walked with bounds checks; anything but image data
+* (EXIF, XMP, ICC, unknown chunks) is refused.
+*/
+function validateWebpAlpha(b) {
+	if (b.length < 30 || b.length > LIMITS.alphaBytes) throw new MediaError("size");
+	if (ascii(b, 0, 4) !== "RIFF" || ascii(b, 8, 4) !== "WEBP") throw new MediaError("image-type");
+	const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+	if (dv.getUint32(4, true) + 8 !== b.length) throw new MediaError("webp-structure");
+	let width = 0;
+	let height = 0;
+	let alphaFlag = false;
+	let animFlag = false;
+	let frames = 0;
+	let totalMs = 0;
+	let first = true;
+	let still = false;
+	let seeThrough = false;
+	let firstFrame = true;
+	let bgOpaque = false;
+	for (let at = 12, n = 0; at < b.length; n++) {
+		if (at + 8 > b.length || n > 4096) throw new MediaError("webp-structure");
+		const id = ascii(b, at, 4);
+		const size = dv.getUint32(at + 4, true);
+		const body = at + 8;
+		if (body + size > b.length) throw new MediaError("webp-structure");
+		if (!WEBP_CHUNKS.has(id)) throw new MediaError("metadata");
+		if (first && id !== "VP8X") throw new MediaError("webp-alpha");
+		first = false;
+		if (id === "VP8X") {
+			if (size < 10) throw new MediaError("webp-structure");
+			const flags = b[body];
+			if (flags & 44) throw new MediaError("metadata");
+			alphaFlag = !!(flags & 16);
+			animFlag = !!(flags & 2);
+			width = 1 + (b[body + 4] | b[body + 5] << 8 | b[body + 6] << 16);
+			height = 1 + (b[body + 7] | b[body + 8] << 8 | b[body + 9] << 16);
+		} else if (id === "ANIM") {
+			if (size < 6) throw new MediaError("webp-structure");
+			bgOpaque = b[body + 3] !== 0;
+		} else if (id === "ANMF") {
+			if (size < 16) throw new MediaError("webp-structure");
+			if (firstFrame) {
+				const u24 = (o) => b[o] | b[o + 1] << 8 | b[o + 2] << 16;
+				if (u24(body) || u24(body + 3) || u24(body + 6) + 1 < width || u24(body + 9) + 1 < height) seeThrough = true;
+				firstFrame = false;
+			}
+			frames++;
+			if (frames > MAX_FRAMES) throw new MediaError("frames");
+			totalMs += b[body + 12] | b[body + 13] << 8 | b[body + 14] << 16;
+			for (let s = body + 16; s < body + size;) {
+				if (s + 8 > body + size) throw new MediaError("webp-structure");
+				const sid = ascii(b, s, 4);
+				if (sid !== "ALPH" && sid !== "VP8 " && sid !== "VP8L") throw new MediaError("metadata");
+				if (sid === "ALPH" || sid === "VP8L" && s + 13 <= b.length && b[s + 12] & 16) seeThrough = true;
+				const ss = dv.getUint32(s + 4, true);
+				s += 8 + ss + (ss & 1);
+			}
+		} else if (id === "VP8 " || id === "VP8L" || id === "ALPH") {
+			if (animFlag) throw new MediaError("webp-structure");
+			if (id === "ALPH" || id === "VP8L" && body + 5 <= b.length && b[body + 4] & 16) seeThrough = true;
+			if (id !== "ALPH") still = true;
+		}
+		at = body + size + (size & 1);
+	}
+	if (width !== 512 || height !== 512) throw new MediaError("dimensions");
+	if (!alphaFlag || !seeThrough || animFlag && bgOpaque) throw new MediaError("webp-alpha");
+	if (animFlag ? !frames : frames || !still) throw new MediaError("frames");
+	if (animFlag && (totalMs < 1 || totalMs > LIMITS.durationMs)) throw new MediaError("duration");
+	if (!animFlag) frames = 1;
+	return {
+		durationMs: animFlag ? totalMs : 0,
+		width,
+		height,
+		frames,
+		hasSound: false
+	};
+}
+/** Sound of a transparent sticker: M4A with exactly one AAC track, ≤ 10.5 s, ≤ 400 KB. */
+async function validateM4a(bytes) {
+	if (bytes.length < 64 || bytes.length > LIMITS.soundBytes) throw new MediaError("size");
+	if (ascii(bytes, 4, 4) !== "ftyp") throw new MediaError("not-mp4");
+	const boxes = topBoxes(bytes);
+	const allowed = /* @__PURE__ */ new Set([
+		"ftyp",
+		"moov",
+		"mdat",
+		"free",
+		"skip",
+		"wide",
+		"moof",
+		"mfra",
+		"sidx",
+		"styp"
+	]);
+	if (!boxes.includes("moov") || boxes.some((t) => !allowed.has(t))) throw new MediaError("mp4-boxes");
+	if (contains(bytes, "©xyz") || contains(bytes, "loci")) throw new MediaError("metadata");
+	const input = new Input({
+		source: new BufferSource(bytes),
+		formats: [MP4]
+	});
+	try {
+		const tracks = await input.getTracks();
+		if (tracks.length !== 1) throw new MediaError("tracks");
+		const a = tracks[0];
+		if (!a.isAudioTrack() || a.codec !== "aac" || a.numberOfChannels > 2 || a.sampleRate > 48e3) throw new MediaError("audio-codec");
+		const duration = await input.computeDuration();
+		if (!(duration > .05) || duration * 1e3 > LIMITS.durationMs) throw new MediaError("duration");
+		return {
+			durationMs: Math.round(duration * 1e3),
+			width: 0,
+			height: 0,
+			frames: 0,
+			hasSound: true
+		};
+	} catch (e) {
+		if (e instanceof MediaError) throw e;
+		throw new MediaError("malformed");
+	} finally {
+		input.dispose?.();
+	}
+}
 const EXT = {
 	"video/mp4": "mp4",
 	"image/png": "png",
 	"image/webp": "webp",
-	"image/jpeg": "jpg"
+	"image/jpeg": "jpg",
+	"audio/mp4": "m4a"
 };
 async function validate(kind, bytes) {
 	if (kind === "poster") return { type: validateImage(bytes).type };
+	if (kind === "alpha") return {
+		type: "image/webp",
+		info: validateWebpAlpha(bytes)
+	};
+	if (kind === "sound") return {
+		type: "audio/mp4",
+		info: await validateM4a(bytes)
+	};
 	return {
 		type: "video/mp4",
 		info: await validateMp4(bytes)
@@ -11211,9 +11361,19 @@ function toPublic(p) {
 		media: {
 			sticker: mediaUrl(p, "sticker") ?? "",
 			poster: mediaUrl(p, "poster") ?? "",
-			base: mediaUrl(p, "base")
+			base: mediaUrl(p, "base"),
+			...p.files.alpha ? {
+				alpha: mediaUrl(p, "alpha"),
+				sound: mediaUrl(p, "sound")
+			} : {}
 		},
-		sizes: { sticker: p.files.sticker?.size ?? 0 },
+		sizes: {
+			sticker: p.files.sticker?.size ?? 0,
+			...p.files.alpha ? {
+				alpha: p.files.alpha.size,
+				sound: p.files.sound?.size ?? 0
+			} : {}
+		},
 		captions: p.captions,
 		repVersion: p.rep_version
 	};
@@ -11295,15 +11455,18 @@ function cleanUpload(body) {
 	const category = COMMUNITY_CATEGORIES.includes(b.category) ? b.category : fail(400, "invalid");
 	const files = b.files ?? {};
 	const want = {};
-	for (const kind of [
-		"sticker",
-		"poster",
-		"base"
-	]) {
+	const MAX = {
+		sticker: LIMITS.stickerBytes,
+		base: LIMITS.stickerBytes,
+		poster: LIMITS.posterBytes,
+		alpha: LIMITS.alphaBytes,
+		sound: LIMITS.soundBytes
+	};
+	for (const kind of MEDIA_KINDS) {
 		const f = files[kind];
 		if (!f) continue;
 		const size = Number(f.size);
-		const max = kind === "poster" ? LIMITS.posterBytes : LIMITS.stickerBytes;
+		const max = MAX[kind];
 		if (!Number.isInteger(size) || size <= 0) fail(400, "invalid");
 		if (size > max) fail(413, "too-large");
 		if (typeof f.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(f.sha256)) fail(400, "invalid");
@@ -11313,7 +11476,9 @@ function cleanUpload(body) {
 			type: str(f.type, 40)
 		};
 	}
-	if (!want.sticker || !want.poster) fail(400, "invalid");
+	if (!want.poster || !want.sticker === !want.alpha) fail(400, "invalid");
+	if (want.alpha && want.base) fail(400, "invalid");
+	if (want.sound && !want.alpha) fail(400, "invalid");
 	const captions = cleanCaptions(b.captions);
 	if (captions && !want.base) fail(400, "invalid");
 	if (!captions && want.base) fail(400, "invalid");
@@ -11428,11 +11593,7 @@ async function onePost(req, pid) {
 	});
 }
 async function media(req, pid, kind, url) {
-	if (![
-		"sticker",
-		"poster",
-		"base"
-	].includes(kind)) fail(404, "not-found");
+	if (!MEDIA_KINDS.includes(kind)) fail(404, "not-found");
 	const id = await who(req);
 	const p = await asApi(id, async (t) => (await t`select p.id, p.public_id, p.status, p.owner_guest, p.files from radda.posts p where p.public_id = ${pid}`)[0]);
 	if (!p || p.status !== "published" && !(id.guest && p.owner_guest === id.guest) && !id.admin) fail(404, "not-found");
@@ -11633,6 +11794,9 @@ async function publish(req, uploadId) {
 		if (kind === "sticker") {
 			durationMs = v.info.durationMs;
 			hasSound = v.info.hasSound && u.meta.hasSound === true;
+		} else if (kind === "alpha" || kind === "sound") {
+			durationMs = Math.max(durationMs, v.info.durationMs);
+			if (kind === "sound") hasSound = u.meta.hasSound === true;
 		}
 		const key = `posts/${uploadId}/${kind}.${EXT[v.type]}`;
 		await storage().put(key, obj.bytes, v.type);
@@ -11645,6 +11809,8 @@ async function publish(req, uploadId) {
 		bytes += obj.bytes.length;
 	}
 	const meta = u.meta;
+	if (!durationMs) durationMs = Math.min(LIMITS.durationMs, Math.max(100, Math.round(Number(meta.durationMs) || 3e3)));
+	const repVersion = files.alpha ? 2 : 1;
 	const code = recoveryCode();
 	const { salt, verifier } = await makeVerifier(code);
 	const result = await asApi(id, async (t) => {
@@ -11661,7 +11827,7 @@ async function publish(req, uploadId) {
           insert into radda.posts (public_id, owner_guest, status, title, category, tags, search_norm, duration_ms, has_sound, files, bytes, captions, rep_version, parent_id,
                                    published_at, recovery_salt, recovery_verifier)
           values (${pid}, ${id.guest}, ${status}, ${title}, ${meta.category}, ${meta.tags}, ${search}, ${durationMs}, ${hasSound}, ${t.json(files)}, ${bytes},
-                  ${meta.captions ? t.json(meta.captions) : null}, ${1}, ${parentId}, ${status === "published" ? /* @__PURE__ */ new Date() : null}, ${salt}, ${verifier})
+                  ${meta.captions ? t.json(meta.captions) : null}, ${repVersion}, ${parentId}, ${status === "published" ? /* @__PURE__ */ new Date() : null}, ${salt}, ${verifier})
           returning id`;
 				await t`update radda.uploads set status = 'published', post_id = ${p.id} where id = ${uploadId}`;
 				return {
@@ -11800,6 +11966,7 @@ async function adminGet(req, url, rest) {
 		});
 		if (rest[0] === "reports") {
 			const rows = await t`select r.id, r.public_id, r.reason, r.details, r.status, r.created_at, p.status as post_status, p.title,
+          (p.files -> 'alpha') is not null as transparent, (p.files -> 'sound') is not null as with_sound,
           (select count(*)::int from radda.reports r2 where r2.public_id = r.public_id) as total
         from radda.reports r left join radda.posts p on p.id = r.post_id where r.status = ${[
 				"open",
@@ -11986,7 +12153,7 @@ async function route(req) {
 				if (!id.guest) fail(403, "forbidden");
 				return json(await uploadState(id, b));
 			}
-			if (method === "PUT" && b && (c === "sticker" || c === "poster" || c === "base")) return putFile(req, b, c);
+			if (method === "PUT" && b && c && MEDIA_KINDS.includes(c)) return putFile(req, b, c);
 			if (method === "POST" && b && c === "publish") return publish(req, b);
 			if (method === "DELETE" && b && !c) return cancelUpload(req, b);
 		}

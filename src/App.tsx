@@ -46,6 +46,7 @@ import { AutoRemove } from './components/AutoRemove';
 import { AudioPanel } from './components/AudioPanel';
 import { LayersPanel, makeCaption, requestCaptionEdit, TextPanel } from './components/TextPanel';
 import { ExportSheet } from './components/ExportSheet';
+import { PublishStatus } from './components/PublishReceipt';
 import { HelpModals } from './components/Guides';
 import { Library, SettingsSheet } from './components/Library';
 import { TemplatesSheet, startTemplate } from './components/Templates';
@@ -187,7 +188,7 @@ export default function App() {
       if (inc.kind === 'example') ed.loadExample(t.example);
       else if (inc.kind === 'remix') {
         setRemixState('loading');
-        openRemix(inc.id, ed.loadFile)
+        openRemix(inc.id, ed.loadFile, undefined, ed.settings.lowMemory)
           .then((ok) => setRemixState(ok ? 'ready' : null))
           .catch(() => setRemixState('failed'));
       } else void startTemplate(ed, TEMPLATES.find((x) => x.id === inc.id)!, lang === 'ar' ? 'ar' : 'en');
@@ -457,6 +458,8 @@ export default function App() {
         }}
         onOpenAudio={() => setTab('audio')}
       />
+      {/* A confirmed publication keeps running when the sheet closes; the sheet shows it while open. */}
+      <PublishStatus hidden={exportOpen} />
       <HelpModals which={help} onClose={() => setHelp(null)} />
       <Library
         open={libOpen}

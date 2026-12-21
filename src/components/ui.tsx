@@ -145,14 +145,38 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   );
 }
 
-export function Modal({ open, onClose, title, children, wide, closeLabel }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; closeLabel: string }) {
+/**
+ * Dialog with a fixed header and exactly one scrolling body.
+ *
+ * The dialog itself never scrolls (`overflow: clip`, see `.modal` in index.css): focusing an element
+ * whose containing block is the dialog could otherwise scroll the whole sheet, pushing the header
+ * out of view and leaving a blank area below the body. The body is a shrinkable flex child with a
+ * viewport-aware maximum height (mobile keyboard and safe areas) and natural height for short
+ * content. `step` resets only the body's scroll when the content moves to a new step; within a step
+ * the reader's position is kept.
+ */
+export function Modal({ open, onClose, title, children, wide, closeLabel, step, testid }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; closeLabel: string; step?: string | number; testid?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+  // The visible viewport shrinks under an on-screen keyboard (dvh does not on iOS): follow it.
+  useEffect(() => {
+    const d = ref.current;
+    const vv = window.visualViewport;
+    if (!open || !d || !vv) return;
+    const set = () => d.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    set();
+    vv.addEventListener('resize', set);
+    return () => vv.removeEventListener('resize', set);
+  }, [open]);
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [step]);
   return (
     <dialog
       ref={ref}
@@ -163,20 +187,20 @@ export function Modal({ open, onClose, title, children, wide, closeLabel }: { op
       }}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-label={title}
-      className={cx(
-        'm-auto max-h-[92dvh] w-[calc(100%-1.5rem)] overflow-hidden rounded-3xl bg-paper p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px]',
-        wide ? 'max-w-3xl' : 'max-w-lg',
-      )}
+      data-testid={testid}
+      className={cx('modal m-auto w-[calc(100%-1.5rem)] rounded-3xl bg-paper p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px]', wide ? 'max-w-3xl' : 'max-w-lg')}
     >
       {open && (
-        <div className="rise flex max-h-[92dvh] flex-col">
-          <div className="flex items-center justify-between gap-2 border-b border-line px-5 py-3">
+        <div className="rise flex max-h-[inherit] flex-col">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-5 py-3" data-modal-head>
             <h2 className="text-lg font-extrabold">{title}</h2>
             <IconButton label={closeLabel} onClick={onClose}>
               <X size={20} />
             </IconButton>
           </div>
-          <div className="overflow-y-auto px-5 py-4">{children}</div>
+          <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4" data-modal-body>
+            {children}
+          </div>
         </div>
       )}
     </dialog>

@@ -35,6 +35,8 @@ import {
   PUBLIC_ID_RE,
   REPORT_REASONS,
   REP_VERSION,
+  REP_VERSION_ALPHA,
+  MEDIA_KINDS,
   normalizeSearch,
   type CommunityCategory,
   type CommunityErrorCode,
@@ -106,8 +108,13 @@ function toPublic(p: Post): PublicPost {
     publishedAt: (p.published_at ?? p.created_at).toISOString(),
     featured: !!p.featured_at,
     parent: p.parent_public_id ? { publicId: p.parent_public_id, title: p.parent_title ?? '' } : null,
-    media: { sticker: mediaUrl(p, 'sticker') ?? '', poster: mediaUrl(p, 'poster') ?? '', base: mediaUrl(p, 'base') },
-    sizes: { sticker: p.files.sticker?.size ?? 0 },
+    media: {
+      sticker: mediaUrl(p, 'sticker') ?? '',
+      poster: mediaUrl(p, 'poster') ?? '',
+      base: mediaUrl(p, 'base'),
+      ...(p.files.alpha ? { alpha: mediaUrl(p, 'alpha'), sound: mediaUrl(p, 'sound') } : {}),
+    },
+    sizes: { sticker: p.files.sticker?.size ?? 0, ...(p.files.alpha ? { alpha: p.files.alpha.size, sound: p.files.sound?.size ?? 0 } : {}) },
     captions: p.captions,
     repVersion: p.rep_version,
   };
@@ -191,17 +198,21 @@ function cleanUpload(body: unknown): UploadRequest & { title: string } {
   const category = (COMMUNITY_CATEGORIES as readonly string[]).includes(b.category as string) ? (b.category as CommunityCategory) : fail(400, 'invalid');
   const files = (b.files ?? {}) as Record<string, { size?: unknown; sha256?: unknown; type?: unknown }>;
   const want: UploadRequest['files'] = {};
-  for (const kind of ['sticker', 'poster', 'base'] as MediaKind[]) {
+  const MAX: Record<MediaKind, number> = { sticker: LIMITS.stickerBytes, base: LIMITS.stickerBytes, poster: LIMITS.posterBytes, alpha: LIMITS.alphaBytes, sound: LIMITS.soundBytes };
+  for (const kind of MEDIA_KINDS) {
     const f = files[kind];
     if (!f) continue;
     const size = Number(f.size);
-    const max = kind === 'poster' ? LIMITS.posterBytes : LIMITS.stickerBytes;
+    const max = MAX[kind];
     if (!Number.isInteger(size) || size <= 0) fail(400, 'invalid');
     if (size > max) fail(413, 'too-large');
     if (typeof f.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(f.sha256)) fail(400, 'invalid');
     want[kind] = { size, sha256: f.sha256 as string, type: str(f.type, 40) };
   }
-  if (!want.sticker || !want.poster) fail(400, 'invalid');
+  // Either an opaque MP4 sticker, or a transparent WebP (with its sound as a separate file); always a poster.
+  if (!want.poster || !want.sticker === !want.alpha) fail(400, 'invalid');
+  if (want.alpha && want.base) fail(400, 'invalid');
+  if (want.sound && !want.alpha) fail(400, 'invalid');
   const captions = cleanCaptions(b.captions);
   if (captions && !want.base) fail(400, 'invalid');
   if (!captions && want.base) fail(400, 'invalid');
@@ -311,7 +322,7 @@ async function onePost(req: Request, pid: string) {
 }
 
 async function media(req: Request, pid: string, kind: string, url: URL) {
-  if (!['sticker', 'poster', 'base'].includes(kind)) fail(404, 'not-found');
+  if (!(MEDIA_KINDS as string[]).includes(kind)) fail(404, 'not-found');
   const id = await who(req);
   const p = await asApi(id, async (t) => (await t<Post[]>`select p.id, p.public_id, p.status, p.owner_guest, p.files from radda.posts p where p.public_id = ${pid}`)[0]);
   if (!p || (p.status !== 'published' && !(id.guest && p.owner_guest === id.guest) && !id.admin)) fail(404, 'not-found');
@@ -490,6 +501,10 @@ async function publish(req: Request, uploadId: string) {
       durationMs = v!.info!.durationMs;
       // A silent track is not "sound": the client measured the mix, the file must also carry audio.
       hasSound = v!.info!.hasSound && (u.meta as { hasSound?: boolean }).hasSound === true;
+    } else if (kind === 'alpha' || kind === 'sound') {
+      // A transparent post lasts as long as its animation or its sound, whichever is longer.
+      durationMs = Math.max(durationMs, v!.info!.durationMs);
+      if (kind === 'sound') hasSound = (u.meta as { hasSound?: boolean }).hasSound === true;
     }
     const key = `posts/${uploadId}/${kind}.${EXT[v!.type]}`;
     await storage().put(key, obj!.bytes, v!.type);
@@ -497,7 +512,10 @@ async function publish(req: Request, uploadId: string) {
     bytes += obj!.bytes.length;
   }
 
-  const meta = u.meta as { title: string; category: CommunityCategory; tags: string[]; captions: PublicCaption[] | null; parentPublicId: string | null };
+  const meta = u.meta as { title: string; category: CommunityCategory; tags: string[]; captions: PublicCaption[] | null; parentPublicId: string | null; durationMs?: number };
+  // A still transparent sticker without sound has no duration of its own: the declared one, bounded.
+  if (!durationMs) durationMs = Math.min(LIMITS.durationMs, Math.max(100, Math.round(Number(meta.durationMs) || 3000)));
+  const repVersion = files.alpha ? REP_VERSION_ALPHA : REP_VERSION;
   const code = recoveryCode();
   const { salt, verifier } = await makeVerifier(code);
   const result = await asApi(id, async (t) => {
@@ -514,7 +532,7 @@ async function publish(req: Request, uploadId: string) {
           insert into radda.posts (public_id, owner_guest, status, title, category, tags, search_norm, duration_ms, has_sound, files, bytes, captions, rep_version, parent_id,
                                    published_at, recovery_salt, recovery_verifier)
           values (${pid}, ${id.guest}, ${status}, ${title}, ${meta.category}, ${meta.tags}, ${search}, ${durationMs}, ${hasSound}, ${t.json(files as never)}, ${bytes},
-                  ${meta.captions ? t.json(meta.captions as never) : null}, ${REP_VERSION}, ${parentId}, ${status === 'published' ? new Date() : null}, ${salt}, ${verifier})
+                  ${meta.captions ? t.json(meta.captions as never) : null}, ${repVersion}, ${parentId}, ${status === 'published' ? new Date() : null}, ${salt}, ${verifier})
           returning id`;
         await t`update radda.uploads set status = 'published', post_id = ${p.id} where id = ${uploadId}`;
         return { publicId: pid, status };
@@ -640,6 +658,7 @@ async function adminGet(req: Request, url: URL, rest: string[]) {
     if (rest[0] === 'reports') {
       const status = ['open', 'resolved', 'dismissed'].includes(url.searchParams.get('status') ?? '') ? url.searchParams.get('status')! : 'open';
       const rows = await t`select r.id, r.public_id, r.reason, r.details, r.status, r.created_at, p.status as post_status, p.title,
+          (p.files -> 'alpha') is not null as transparent, (p.files -> 'sound') is not null as with_sound,
           (select count(*)::int from radda.reports r2 where r2.public_id = r.public_id) as total
         from radda.reports r left join radda.posts p on p.id = r.post_id where r.status = ${status} order by r.created_at asc limit 200`;
       return json({ reports: rows });
@@ -810,7 +829,7 @@ async function route(req: Request): Promise<Response> {
           if (!id.guest) fail(403, 'forbidden');
           return json(await uploadState(id, b));
         }
-        if (method === 'PUT' && b && (c === 'sticker' || c === 'poster' || c === 'base')) return putFile(req, b, c);
+        if (method === 'PUT' && b && c && (MEDIA_KINDS as string[]).includes(c)) return putFile(req, b, c as MediaKind);
         if (method === 'POST' && b && c === 'publish') return publish(req, b);
         if (method === 'DELETE' && b && !c) return cancelUpload(req, b);
       }

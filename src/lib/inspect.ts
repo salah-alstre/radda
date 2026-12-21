@@ -9,10 +9,12 @@ export interface WebpInfo {
   minFrameMs: number;
   totalMs: number;
   hasAlpha: boolean;
+  /** Per-frame durations of an animated WebP (ms), in order. */
+  durations: number[];
 }
 
 export function inspectWebp(b: Uint8Array): WebpInfo {
-  const info: WebpInfo = { ok: false, width: 0, height: 0, animated: false, frames: 0, minFrameMs: Infinity, totalMs: 0, hasAlpha: false };
+  const info: WebpInfo = { ok: false, width: 0, height: 0, animated: false, frames: 0, minFrameMs: Infinity, totalMs: 0, hasAlpha: false, durations: [] };
   const tag = (o: number) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
   if (b.length < 30 || tag(0) !== 'RIFF' || tag(8) !== 'WEBP') return info;
   const u24 = (o: number) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16);
@@ -30,6 +32,7 @@ export function inspectWebp(b: Uint8Array): WebpInfo {
     } else if (id === 'ANMF') {
       info.frames++;
       const dur = u24(p + 12);
+      info.durations.push(dur);
       info.totalMs += dur;
       info.minFrameMs = Math.min(info.minFrameMs, dur);
     } else if (id === 'VP8 ' && !info.width) {
@@ -117,3 +120,49 @@ export function hasEditList(b: Uint8Array): boolean {
   }
   return false;
 }
+
+/**
+ * Animated WebP straight from the encoder crops each frame to the area that changed, so the first
+ * frame covers only the opaque picture and the margins are left as uncovered canvas, which is
+ * transparent. The encoder still writes an opaque white "background colour" hint and no alpha
+ * flag, so a decoder that follows the hint would paint those margins white. This marks the file as
+ * transparent (VP8X alpha flag) and makes the hint fully transparent. It changes only these bytes,
+ * in place: no pixel and no size changes. Returns the same array.
+ */
+export function markAnimatedAlpha(b: Uint8Array): Uint8Array {
+  if (b.length < 30 || String.fromCharCode(...b.subarray(0, 4)) !== 'RIFF' || String.fromCharCode(...b.subarray(8, 12)) !== 'WEBP') return b;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let vp8x = -1;
+  let anim = -1;
+  let transparent = false;
+  let first = true;
+  for (let at = 12; at + 8 <= b.length; ) {
+    const id = String.fromCharCode(...b.subarray(at, at + 4));
+    const size = dv.getUint32(at + 4, true);
+    const body = at + 8;
+    if (body + size > b.length) return b;
+    if (id === 'VP8X') vp8x = body;
+    else if (id === 'ANIM') anim = body;
+    else if (id === 'ANMF' && size >= 16) {
+      const u24 = (o: number) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16);
+      if (first && vp8x >= 0) {
+        // The first frame not covering the whole canvas leaves transparent pixels.
+        const cw = 1 + u24(vp8x + 4);
+        const ch = 1 + u24(vp8x + 7);
+        if (u24(body) * 2 > 0 || u24(body + 3) * 2 > 0 || u24(body + 6) + 1 < cw || u24(body + 9) + 1 < ch) transparent = true;
+      }
+      first = false;
+      for (let s = body + 16; s + 8 <= body + size; ) {
+        if (String.fromCharCode(...b.subarray(s, s + 4)) === 'ALPH') transparent = true;
+        const ss = dv.getUint32(s + 4, true);
+        s += 8 + ss + (ss & 1);
+      }
+    }
+    at = body + size + (size & 1);
+  }
+  if (vp8x < 0 || anim < 0) return b;
+  dv.setUint32(anim, 0, true); // background hint: transparent black
+  if (transparent) b[vp8x] |= 0x10;
+  return b;
+}
+

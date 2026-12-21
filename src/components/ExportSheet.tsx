@@ -1,21 +1,23 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Download, FileImage, FileAudio, Film, HelpCircle, Image as ImageIcon, Music, Share2, Sparkles, Trash2, VolumeX, Wrench, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Download, FileImage, FileAudio, Film, HelpCircle, Image as ImageIcon, Layers, Music, Pause, Play, Share2, Sparkles, Trash2, Undo2, VolumeX, Wrench, X } from 'lucide-react';
 import { useEditor } from '../state/editor';
 import { useI18n } from '../i18n';
-import { exportAdvanced, exportAudio, exportM4a, exportMp4, exportPng, exportWebp, isStaticSticker, makeBaseName, mixFor, videoSettings, webCodecsMp4Supported, WEBP_ANIMATED_LIMIT, WEBP_STATIC_LIMIT, type AdvancedResult, type AudioFormat, type Mp4Result, type QualityPreset, type Stage, type WebpInfo } from '../lib/export';
+import { exportAdvanced, exportAudio, exportM4a, exportMp4, exportPng, exportTransparent, exportWebp, hasTransparency, isStaticSticker, makeBaseName, mixFor, opaqueEdit, renderFrame, videoSettings, webCodecsMp4Supported, WEBP_ANIMATED_LIMIT, WEBP_STATIC_LIMIT, type AdvancedResult, type AudioFormat, type ExportInput, type Mp4Result, type QualityPreset, type Stage, type WebpInfo } from '../lib/export';
 import { addRecentExport, getRecentExports, removeRecentExport, restoreRecentExports, subscribeRecentExports } from '../lib/recentExports';
 import { selectionDuration } from '../lib/timeline';
 import { isSilent } from '../lib/audioMix';
 import { canShareFiles, downloadFile, shareFiles } from '../lib/share';
 import { AppError, toAppError } from '../lib/errors';
-import { Button, Modal, Segmented, Toggle, cx } from './ui';
+import { Button, ColorField, Modal, Segmented, Toggle, cx } from './ui';
+import { AlphaPlayer, type Backdrop } from './AlphaPlayer';
+import type { MatteMode } from '../lib/types';
 import { encoderStatus, onEncoderStatus, preloadFFmpeg, type EncoderStatus } from '../lib/ffmpeg';
 import { SpeakerHelp, StillGuide, VideoGuide } from './Guides';
 import { PublishPanel, type PublishSource } from './PublishPanel';
 import { editableTexts } from '../lib/publicRep';
 import { COMMUNITY_COPY } from '../lib/communityCopy';
 
-type Workflow = 'video' | 'still' | 'png' | 'webp' | 'awebp' | 'audio';
+type Workflow = 'video' | 'still' | 'png' | 'webp' | 'awebp' | 'audio' | 'transparent';
 type Files = { mp4?: File; png?: File; m4a?: File; webp?: File; audio?: File };
 const AUDIO_FORMATS: AudioFormat[] = ['m4a', 'opus', 'wav'];
 type Phase = 'choose' | 'silent' | 'working' | 'done' | 'error';
@@ -28,6 +30,8 @@ const loadPreset = (): QualityPreset => {
     return 'balanced';
   }
 };
+
+const fileKey = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
 
 const fmtSecs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
@@ -105,6 +109,111 @@ function ResultPreview({ file }: { file: File }) {
   );
 }
 
+/**
+ * The opaque video as it will be encoded (fill applied), drawn from the current frame. For "crop to
+ * fill" the whole picture is shown beside it, dimmed, with the kept square outlined.
+ */
+function OpaquePreview({ input, at }: { input: ExportInput; at: number }) {
+  const { t } = useI18n();
+  const out = useRef<HTMLCanvasElement>(null);
+  const whole = useRef<HTMLCanvasElement>(null);
+  const mode = input.edit.matteMode ?? 'color';
+  const key = JSON.stringify([mode, input.edit.matte, input.edit.maskVersion, input.edit.transform, input.edit.crop, input.edit.captions.length, at]);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const c = out.current;
+      if (!c) return;
+      const tmp = document.createElement('canvas');
+      tmp.width = tmp.height = 256;
+      await renderFrame({ ...input, edit: opaqueEdit(input.edit) }, tmp, at, input.edit.matte, undefined, undefined, isStaticSticker(input));
+      if (!live) return;
+      c.getContext('2d')!.drawImage(tmp, 0, 0);
+      const w = whole.current;
+      if (mode === 'cover' && w) {
+        const fit = document.createElement('canvas');
+        fit.width = fit.height = 256;
+        await renderFrame({ ...input, edit: { ...input.edit, fit: 'fit' } }, fit, at, null, undefined, undefined, isStaticSticker(input));
+        if (!live) return;
+        const g = w.getContext('2d')!;
+        g.clearRect(0, 0, 256, 256);
+        g.globalAlpha = 0.45;
+        g.drawImage(fit, 0, 0);
+        g.globalAlpha = 1;
+        // The kept part: the square shrinks by the ratio between covering and fitting the picture.
+        const sw = input.source.width * (input.edit.crop?.w ?? 1);
+        const sh = input.source.height * (input.edit.crop?.h ?? 1);
+        const side = 256 * (Math.min(sw, sh) / Math.max(sw, sh));
+        g.save();
+        g.beginPath();
+        g.rect((256 - side) / 2, (256 - side) / 2, side, side);
+        g.clip();
+        g.drawImage(fit, 0, 0);
+        g.restore();
+        g.setLineDash([6, 4]);
+        g.lineWidth = 2;
+        g.strokeStyle = '#3ee0a6';
+        g.strokeRect((256 - side) / 2 + 1, (256 - side) / 2 + 1, side - 2, side - 2);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, mode]);
+  return (
+    <div className="flex flex-wrap items-start justify-center gap-3" data-testid="opaque-preview" data-mode={mode}>
+      {mode === 'cover' && (
+        <figure className="flex flex-col items-center gap-1">
+          <canvas ref={whole} width={256} height={256} className="checker h-32 w-32 rounded-xl" data-testid="cover-outline" />
+          <figcaption className="text-[11px] text-mute">{t.fillModeCover}</figcaption>
+        </figure>
+      )}
+      <figure className="flex flex-col items-center gap-1">
+        <canvas ref={out} width={256} height={256} className="h-32 w-32 rounded-xl border border-line" data-testid="opaque-canvas" />
+        <figcaption className="text-[11px] text-mute">{t.opaquePreview}</figcaption>
+      </figure>
+    </div>
+  );
+}
+
+/** Finished transparent sticker: synchronized preview over a chosen backdrop, and its files. */
+function TransparentResult({ visual, sound }: { visual: File; sound: File | null }) {
+  const { t } = useI18n();
+  const [playing, setPlaying] = useState(false);
+  const [backdrop, setBackdrop] = useState<Backdrop>('checker');
+  return (
+    <div className="flex flex-col gap-3" data-testid="transparent-result">
+      <figure className="flex flex-col items-center gap-2" data-testid="final-preview" data-type={visual.type}>
+        <figcaption className="self-start text-sm font-bold">{t.finalPreview}</figcaption>
+        <AlphaPlayer visual={visual} sound={sound} playing={playing} onEnded={() => setPlaying(false)} backdrop={backdrop} className="w-full max-w-64 rounded-2xl border border-line" />
+        <div className="flex w-full max-w-64 flex-col gap-2">
+          <Button onClick={() => setPlaying((v) => !v)} aria-pressed={playing} data-testid="transparent-play">
+            {playing ? <Pause size={18} /> : <Play size={18} />} {playing ? t.stopPlay : sound ? t.playTogether : t.play}
+          </Button>
+          <Segmented<Backdrop>
+            label={t.previewOver}
+            value={backdrop}
+            onChange={setBackdrop}
+            options={[
+              { value: 'checker', label: <span data-testid="preview-backdrop-checker">{t.backdropChecker}</span> },
+              { value: 'dark', label: <span data-testid="preview-backdrop-dark">{t.backdropDark}</span> },
+              { value: 'light', label: <span data-testid="preview-backdrop-light">{t.backdropLight}</span> },
+            ]}
+          />
+        </div>
+      </figure>
+      <p className="rounded-2xl bg-paper-2 p-3 text-sm" data-testid="transparent-contents">
+        {t.transparentContents}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <FileRow file={visual} icon={<Layers size={20} />} label={t.saveTransparent} />
+        {sound && <FileRow file={sound} icon={<FileAudio size={20} />} label={t.saveSoundFile} />}
+      </div>
+    </div>
+  );
+}
+
 function RecentExports() {
   const { t, lang } = useI18n();
   const list = useSyncExternalStore(subscribeRecentExports, getRecentExports);
@@ -167,6 +276,13 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
   const [adv, setAdv] = useState<AdvancedResult | null>(null);
   const [advBusy, setAdvBusy] = useState(false);
   const [showSpeaker, setShowSpeaker] = useState(false);
+  /** The composition shows see-through areas (null while checking). */
+  const [clear, setClear] = useState<boolean | null>(null);
+  const [withSound, setWithSound] = useState(true);
+  /** The fill to return to with "Undo" (the one before the last change in this sheet). */
+  const [prevFill, setPrevFill] = useState<MatteMode | null>(null);
+  /** A transparent sticker chosen earlier for this project is offered again on the next opening. */
+  const lastChoice = useRef<{ src: unknown; wf: Workflow } | null>(null);
   const abort = useRef<AbortController | null>(null);
   // A cancelled job keeps the encoder until it has really stopped: the next run waits for it, and
   // a job that is no longer the current one never touches the sheet.
@@ -225,9 +341,13 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
       setInfo(null);
       setWebpInfo(null);
       setReused(false);
-      setWorkflow('video');
+      setWorkflow(lastChoice.current?.src === source && lastChoice.current.wf === 'transparent' ? 'transparent' : 'video');
+      setPrevFill(null);
       ed.player.pause();
-      setFrameAt(Math.round(ed.player.time * 100) / 100);
+      const at = Math.round(ed.player.time * 100) / 100;
+      setFrameAt(at);
+      setClear(null);
+      if (source) void hasTransparency(input(), at).then(setClear, () => setClear(false));
     } else {
       // Closed (any way: button, Escape, backdrop): stop the job and forget its late result, and
       // unmount the result preview so its object URL is released now (files stay cached).
@@ -243,6 +363,18 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
   useEffect(() => {
     if ((workflow === 'still' && !isStill) || (workflow === 'awebp' && !moving)) setWorkflow('video');
   }, [workflow, isStill, moving]);
+  const chooseWorkflow = (w: Workflow) => {
+    setWorkflow(w);
+    lastChoice.current = { src: source, wf: w };
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const silentMix = useMemo(() => (open && source ? isSilent(mixFor(ed)) : false), [open, source, ed.clips, ed.edit.audio, ed.edit.tracks, ed.edit.trim]);
+  const setFill = (m: MatteMode) => {
+    const cur = ed.edit.matteMode ?? 'color';
+    if (m === cur) return;
+    setPrevFill(cur);
+    ed.setEdit((e) => ({ ...e, matteMode: m }), 'matte-mode');
+  };
 
   // Prepared files belong to this export; drop them when the sheet closes.
   const close = () => {
@@ -272,6 +404,7 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
       w: workflow,
       af: workflow === 'audio' ? audioFormat : null,
       at: workflow === 'png' && moving ? frameAt : null,
+      ws: workflow === 'transparent' ? withSound : null,
       preset: workflow === 'video' || workflow === 'still' ? preset : null,
       low: ed.settings.lowMemory,
       edit: ed.edit,
@@ -288,16 +421,20 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
 
   // What a publication would use: the MP4 just made (nothing is sent unless the visitor confirms).
   const publishSource: PublishSource | null = (() => {
-    if (phase !== 'done' || !files.mp4 || !source) return null;
+    if (phase !== 'done' || !source) return null;
+    const alpha = doneWf === 'transparent' && files.webp ? { visual: files.webp, sound: files.audio ?? null } : null;
+    if (!files.mp4 && !alpha) return null;
     const dur = selectionDuration(ed.edit);
     const editable = editableTexts(ed.edit, dur);
     return {
-      mp4: files.mp4,
+      mp4: alpha ? null : files.mp4!,
+      alpha,
       durationMs: Math.round(dur * 1000),
       hasSound: !isSilent(mixFor(ed)),
       parentPublicId: ed.edit.remixOf ?? null,
-      editable,
-      flattenedText: !editable && ed.edit.captions.some((c) => !c.hidden && (!c.kind || c.kind === 'text')),
+      // Editable text needs the clean MP4 base; transparent posts are published as rendered.
+      editable: alpha ? null : editable,
+      flattenedText: (alpha ? !!editable : !editable) && ed.edit.captions.some((c) => !c.hidden && (!c.kind || c.kind === 'text')),
       renderBase: async (without, signal) => (await exportMp4({ ...input(), preset, edit: { ...ed.edit, captions: ed.edit.captions.filter((c) => !without.has(c.id)) } }, () => {}, signal)).file,
     };
   })();
@@ -309,12 +446,12 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoForPublish, workflow]);
 
-  const formatLabel: Record<Workflow, string> = { video: t.workflowVideo, still: t.workflowStill, png: t.formatPng, webp: t.formatWebp, awebp: t.formatAwebp, audio: t.formatAudio };
-  const needsSound = workflow === 'video' || workflow === 'still' || workflow === 'audio';
+  const formatLabel: Record<Workflow, string> = { video: t.workflowVideo, still: t.workflowStill, png: t.formatPng, webp: t.formatWebp, awebp: t.formatAwebp, audio: t.formatAudio, transparent: t.workflowTransparent };
+  const needsSound = workflow === 'video' || workflow === 'still' || workflow === 'audio' || (workflow === 'transparent' && withSound);
 
   const run = async (skipSilentCheck = false) => {
     if (!source || (needsSound && !ed.originalReady)) return;
-    if (needsSound && !skipSilentCheck && isSilent(mixFor(ed))) {
+    if (needsSound && workflow !== 'transparent' && !skipSilentCheck && isSilent(mixFor(ed))) {
       setPhase('silent');
       return;
     }
@@ -369,6 +506,10 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
       } else if (wf === 'png') {
         onProgress('frames', 0.5);
         out = { png: await exportPng(inp, moving ? frameAt : undefined) };
+      } else if (wf === 'transparent') {
+        const r = await exportTransparent(inp, withSound && !isSilent(mixFor(ed)), onProgress, ctrl.signal);
+        out = r.sound ? { webp: r.visual, audio: r.sound } : { webp: r.visual };
+        wi = r.info;
       } else if (wf === 'webp' || wf === 'awebp') {
         const r = await exportWebp(inp, wf === 'awebp', onProgress, ctrl.signal);
         out = { webp: r.file };
@@ -422,16 +563,20 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
 
   const card = (w: Workflow, icon: React.ReactNode, title: string, desc: string) => (
     <button
+      key={w}
       type="button"
       role="radio"
       aria-checked={workflow === w}
-      onClick={() => setWorkflow(w)}
+      onClick={() => chooseWorkflow(w)}
       data-testid={`workflow-${w}`}
       className={cx('flex items-start gap-3 rounded-2xl border-2 p-3 text-start transition-colors', workflow === w ? 'border-mint-2 bg-mint-soft' : 'border-line bg-surface')}
     >
       <span className="mt-0.5">{icon}</span>
       <span className="flex flex-col">
-        <span className="font-extrabold">{title}</span>
+        <span className="flex flex-wrap items-center gap-2 font-extrabold">
+          {title}
+          {w === 'transparent' && <span className="rounded-full bg-mint-2/20 px-2 py-0.5 text-[11px] font-bold text-mint-2">{t.transparentBadge}</span>}
+        </span>
         <span className="text-sm text-ink-2">{desc}</span>
       </span>
     </button>
@@ -442,15 +587,24 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
   const vs = videoSettings(ed.settings.lowMemory, preset);
   const secs = `${D.toFixed(2)} s`;
   const transparent = t.specTransparent;
+  const fill = ed.edit.matteMode ?? 'color';
+  const matteLine = clear && fill === 'blur' ? t.specFillBlur : clear && fill === 'cover' ? t.specFillCover : t.specMatte.replace('{color}', ed.edit.matte);
   const spec: [string, string][] =
-    workflow === 'video'
+    workflow === 'transparent'
+      ? [
+          [t.specResolution, `WebP 512×512 · ${transparent}`],
+          ...(moving ? ([[t.specFps, ed.settings.lowMemory ? '10 fps' : '15 fps (≥ 8)'], [t.specDuration, secs]] as [string, string][]) : []),
+          [t.specLimit, fmtKB(moving ? WEBP_ANIMATED_LIMIT : WEBP_STATIC_LIMIT)],
+          [t.specAudio, withSound && !silentMix ? 'M4A · AAC · mono · 96 kb/s' : t.specNoAudio],
+        ]
+      : workflow === 'video'
       ? [
           [t.specResolution, `${vs.size}×${vs.size} · H.264`],
           [t.specFps, `${vs.fps} fps`],
           [t.specDuration, secs],
           [t.specAudio, 'AAC · mono · 128 kb/s'],
           [t.specSize, t.sizeByEncoder],
-          ['', t.specMatte.replace('{color}', ed.edit.matte)],
+          ['', matteLine],
         ]
       : workflow === 'still'
         ? [
@@ -512,11 +666,20 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
   const mainFile = files.mp4 && doneWf === 'video' ? files.mp4 : (files.webp ?? files.audio ?? (doneWf === 'png' ? files.png : files.mp4));
 
   return (
-    <Modal open={open} onClose={close} title={t.exportTitle} closeLabel={t.close} wide>
+    <Modal open={open} onClose={close} title={t.exportTitle} closeLabel={t.close} wide step={phase} testid="export-dialog">
       <div className="flex flex-col gap-5" data-testid="export-sheet">
         {phase === 'choose' && (
           <>
+            {clear && (
+              <div className="flex flex-col gap-1 rounded-2xl border-2 border-mint-2/50 bg-mint-soft/40 p-3 text-sm" role="note" data-testid="transparent-offer">
+                <span className="flex items-center gap-2 font-extrabold">
+                  <Layers size={18} /> {t.transparentOfferTitle}
+                </span>
+                <span className="text-ink-2">{t.transparentOffer}</span>
+              </div>
+            )}
             <div role="radiogroup" aria-label={t.exportTitle} className="grid gap-2 sm:grid-cols-2">
+              {clear && card('transparent', <Layers size={22} />, t.workflowTransparent, t.workflowTransparentDesc)}
               {card('video', <Film size={22} />, t.workflowVideo, t.workflowVideoDesc)}
               {isStill && card('still', <FileImage size={22} />, t.workflowStill, t.workflowStillDesc)}
               {card('png', <ImageIcon size={22} />, t.formatPng, t.formatPngDesc)}
@@ -528,6 +691,40 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
               <div className="flex flex-col gap-2">
                 <span className="text-sm font-bold">{t.audioFormat}</span>
                 <Segmented<AudioFormat> label={t.audioFormat} value={audioFormat} onChange={setAudioFormat} options={AUDIO_FORMATS.map((f) => ({ value: f, label: <span data-testid={`audio-format-${f}`}>{f.toUpperCase()}</span> }))} />
+              </div>
+            )}
+            {workflow === 'transparent' &&
+              (silentMix ? (
+                <p className="text-sm text-mute" data-testid="transparent-silent">
+                  {t.transparentNoSound}
+                </p>
+              ) : (
+                <Toggle label={t.transparentSound} hint={t.transparentSoundHint} checked={withSound} onChange={setWithSound} />
+              ))}
+            {clear && (workflow === 'video' || workflow === 'still') && (
+              <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3" data-testid="video-fill">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold">{t.videoFill}</span>
+                  {prevFill && (
+                    <Button size="sm" variant="ghost" onClick={() => setFill(prevFill)} data-testid="fill-undo">
+                      <Undo2 size={16} /> {t.undoFill}
+                    </Button>
+                  )}
+                </div>
+                <p className="text-xs text-mute">{t.videoFillNote}</p>
+                <Segmented<MatteMode>
+                  label={t.videoFill}
+                  value={fill}
+                  onChange={setFill}
+                  options={[
+                    { value: 'color', label: <span data-testid="fill-color">{t.fillModeColor}</span> },
+                    { value: 'blur', label: <span data-testid="fill-blur">{t.fillModeBlur}</span> },
+                    { value: 'cover', label: <span data-testid="fill-cover">{t.fillModeCover}</span> },
+                  ]}
+                />
+                {fill !== 'blur' && <ColorField label={t.matte} value={ed.edit.matte} onChange={(v) => ed.setEdit((e) => ({ ...e, matte: v }), 'matte')} />}
+                <p className="text-xs text-ink-2">{fill === 'color' ? t.fillColorNote : fill === 'blur' ? t.fillBlurNote : t.fillCoverNote}</p>
+                {source && <OpaquePreview input={input()} at={moving ? frameAt : 0} />}
               </div>
             )}
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl bg-paper-2 p-3 text-sm" data-testid="export-spec">
@@ -635,7 +832,7 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
                 {t.reused}
               </p>
             )}
-            {mainFile && <ResultPreview file={mainFile} />}
+            {doneWf === 'transparent' && files.webp ? <TransparentResult visual={files.webp} sound={files.audio ?? null} /> : mainFile && <ResultPreview file={mainFile} />}
             {doneWf === 'video' && files.mp4 && <FileRow file={files.mp4} icon={<Film size={20} />} label={t.saveVideo} />}
             {doneWf === 'still' && (
               <div className="grid gap-2 sm:grid-cols-2">
@@ -651,7 +848,7 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
                 {webpInfo.width}×{webpInfo.height} · {webpInfo.animated ? `${webpInfo.frames} frames · ${webpInfo.fps} fps · ${(webpInfo.totalMs / 1000).toFixed(2)} s · ` : ''}q {webpInfo.quality} · {fmtKB(webpInfo.bytes)} / {fmtKB(webpInfo.limit)} ({webpInfo.bytes <= webpInfo.limit ? t.withinLimit : t.overLimit})
               </p>
             )}
-            {doneWf === 'still' ? <StillGuide /> : doneWf === 'video' ? <VideoGuide /> : <p className="rounded-2xl bg-paper-2 p-3 text-sm">{doneWf === 'audio' ? t.saveHintAudio : t.saveHintImage}</p>}
+            {doneWf === 'still' ? <StillGuide /> : doneWf === 'video' ? <VideoGuide /> : doneWf === 'transparent' ? null : <p className="rounded-2xl bg-paper-2 p-3 text-sm">{doneWf === 'audio' ? t.saveHintAudio : t.saveHintImage}</p>}
             {doneWf === 'still' && files.mp4 && (
               <div className="flex flex-col gap-3">
                 <FileRow file={files.mp4} icon={<Film size={20} />} label={t.saveVideo} />
@@ -669,7 +866,7 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
                 {t.exportInfo}: {info.engine} · frames: {info.frames} · {info.size}×{info.size} · {info.fps} fps · {fmtKB(info.file.size)} · {fmtSecs(info.ms)} (load {info.timings.load} / frames {info.timings.render} / encode {info.timings.encode} ms)
               </p>
             )}
-            {!files.mp4 && doneWf !== 'audio' && (
+            {!files.mp4 && doneWf !== 'audio' && doneWf !== 'transparent' && (
               <div className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-3 text-sm" data-testid="publish-needs-video">
                 <p>{COMMUNITY_COPY[lang].publishNeedsVideo}</p>
                 <Button
@@ -683,7 +880,7 @@ export function ExportSheet({ open, onClose, onOpenAudio, publishIntent = false 
                 </Button>
               </div>
             )}
-            {publishSource && <PublishPanel key={publishSource.mp4.name + publishSource.mp4.size + publishSource.mp4.lastModified} src={publishSource} startPublic={publishIntent} />}
+            {publishSource && <PublishPanel key={fileKey(publishSource.mp4 ?? publishSource.alpha!.visual)} src={publishSource} startPublic={publishIntent} onContinue={onClose} />}
             <Button variant="ghost" onClick={() => setPhase('choose')} data-testid="export-another">
               {t.exportAnother}
             </Button>

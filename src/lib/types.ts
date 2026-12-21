@@ -167,6 +167,7 @@ export interface Effects {
 }
 
 export type BackgroundKind = 'none' | 'solid' | 'gradient' | 'blur' | 'image';
+export type MatteMode = 'color' | 'blur' | 'cover';
 export interface Background {
   kind: BackgroundKind;
   color: string;
@@ -192,6 +193,12 @@ export interface EditState {
   captions: Caption[];
   /** Solid matte for MP4 (cannot keep transparency). */
   matte: string;
+  /**
+   * How an opaque MP4 fills the transparent areas of a transparent sticker (the project itself stays
+   * transparent): the matte colour, the picture blurred behind itself, or the picture cropped to fill
+   * the square. Absent in older projects: 'color'.
+   */
+  matteMode?: MatteMode;
   /** Source-time selection (seconds). For still images start is 0 and end is the hold duration. */
   trim: { start: number; end: number };
   audio: AudioSettings;

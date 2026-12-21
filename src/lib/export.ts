@@ -8,7 +8,7 @@ import { frameTimes, selectionDuration } from './timeline';
 import { hasMotion } from './motion';
 import { MT_STALL, currentCoreMode, startJob, terminateFFmpeg, type Job } from './ffmpeg';
 import { AppError, toAppError } from './errors';
-import { inspectOggOpus, inspectWebp } from './inspect';
+import { inspectOggOpus, inspectWebp, markAnimatedAlpha } from './inspect';
 import { openFrameReader, type FrameReader } from './frames';
 import { BT601_LIMITED, rgbaToI420 } from './yuv';
 
@@ -108,6 +108,32 @@ export async function renderFrame(input: ExportInput, c: HTMLCanvasElement, t: n
   drawComposition(ctx, c.width, img, source.width, source.height, edit, { background, mask, scratch, time: atRest ? undefined : t });
 }
 
+/**
+ * The edit an opaque video is drawn with. A transparent project (no background of its own) gets the
+ * fill chosen for video: the matte colour, the picture blurred behind itself, or the picture cropped
+ * to cover the square. Erased areas then show the matte. The project itself is never changed.
+ */
+export function opaqueEdit(edit: EditState): EditState {
+  if (edit.background.kind !== 'none') return edit;
+  if (edit.matteMode === 'blur') return { ...edit, background: { ...edit.background, kind: 'blur' } };
+  if (edit.matteMode === 'cover') return { ...edit, fit: 'fill' };
+  return edit;
+}
+
+/**
+ * Whether the composed sticker shows anything see-through (margins, erased areas, gaps around text)
+ * at output time `at`. Rendered small; any pixel under full opacity counts.
+ */
+export async function hasTransparency(input: ExportInput, at = 0): Promise<boolean> {
+  if (input.edit.background.kind !== 'none') return false;
+  await prepareAssets(input.edit);
+  const c = canvas(128);
+  await renderFrame(input, c, Math.max(0, Math.min(at, selectionDuration(input.edit) - 0.001)), null, undefined, undefined, isStaticSticker(input));
+  const d = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, 128, 128).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
+  return false;
+}
+
 /** A still picture with no timed or animated layer: one frame represents the whole sticker. */
 export function isStaticSticker(input: Pick<ExportInput, 'source' | 'edit'>): boolean {
   return input.source.kind === 'image' && !hasMotion(input.edit, selectionDuration(input.edit));
@@ -153,7 +179,8 @@ let mp4Running = false;
  * Square H.264/AAC MP4 with fast start: the clip for WhatsApp's in-app sticker maker.
  * Fast path: WebCodecs (hardware encoder, no 30 MB download). Fallback and "max" preset: FFmpeg x264.
  */
-export async function exportMp4(input: ExportInput, onProgress: OnProgress, signal?: AbortSignal): Promise<Mp4Result> {
+export async function exportMp4(input0: ExportInput, onProgress: OnProgress, signal?: AbortSignal): Promise<Mp4Result> {
+  const input = { ...input0, edit: opaqueEdit(input0.edit) };
   if (mp4Running) throw new AppError('encoder-failed', 'an export is already running');
   mp4Running = true;
   const t0 = performance.now();
@@ -443,7 +470,7 @@ async function encodeWebp(job: Job, input: ExportInput, animated: boolean, onPro
           : ['-i', `${d}/p00000.png`, '-c:v', 'libwebp', '-pix_fmt', 'yuva420p', '-lossless', '0', '-q:v', String(q), '-compression_level', '6', '-frames:v', '1', '-map_metadata', '-1', '-y', `${d}/out.webp`],
         (s) => onProgress('encode', Math.min(1, s / D)),
       );
-      const bytes = await job.read('out.webp');
+      const bytes = animated ? markAnimatedAlpha(await job.read('out.webp')) : await job.read('out.webp');
       best = { bytes, q, fps };
       if (bytes.length <= limit) break outer;
     }
@@ -482,6 +509,30 @@ export async function exportWebp(input: ExportInput, animated: boolean, onProgre
     onProgress('finish', 1);
     return { file: new File([bytes as BlobPart], `${input.baseName}.webp`, { type: 'image/webp' }), info };
   });
+}
+
+export interface TransparentResult {
+  /** Real alpha: static WebP for a still sticker, animated WebP for a moving one. */
+  visual: File;
+  /** The selected sound as its own file (WebP cannot carry sound), or null when not wanted or silent. */
+  sound: File | null;
+  info: WebpInfo;
+}
+
+/**
+ * Transparent sticker: the composition with its genuine alpha (nothing filled, no checkerboard) as
+ * WebP, plus the trimmed mix as a separate M4A when asked for.
+ */
+export async function exportTransparent(input: ExportInput, withSound: boolean, onProgress: OnProgress, signal?: AbortSignal): Promise<TransparentResult> {
+  const animated = !isStaticSticker(input);
+  const { file, info } = await exportWebp(input, animated, onProgress, signal);
+  const visual = new File([file], `${input.baseName}-sticker.webp`, { type: 'image/webp' });
+  let sound: File | null = null;
+  if (withSound) {
+    const m4a = await exportM4a(input, onProgress, signal);
+    sound = new File([m4a], `${input.baseName}-sound.m4a`, { type: 'audio/mp4' });
+  }
+  return { visual, sound, info };
 }
 
 export interface AdvancedResult {

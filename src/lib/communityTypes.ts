@@ -7,10 +7,17 @@ export type PostStatus = 'pending' | 'published' | 'hidden' | 'removed' | 'unpub
 export type ReportReason = 'privacy' | 'harassment' | 'harmful' | 'spam' | 'rights' | 'owner-request' | 'other';
 export const REPORT_REASONS: ReportReason[] = ['privacy', 'harassment', 'harmful', 'spam', 'rights', 'owner-request', 'other'];
 export type UseKind = 'download' | 'remix' | 'share';
-export type MediaKind = 'sticker' | 'poster' | 'base';
+/**
+ * sticker: opaque MP4 (picture + sound). poster: still preview image. base: MP4 without the editable
+ * text layers. alpha: WebP with real transparency (still or animated), for transparent stickers.
+ * sound: M4A that plays with `alpha` (WebP cannot carry sound). A post has a sticker or an alpha.
+ */
+export type MediaKind = 'sticker' | 'poster' | 'base' | 'alpha' | 'sound';
+export const MEDIA_KINDS: MediaKind[] = ['sticker', 'poster', 'base', 'alpha', 'sound'];
 
-/** Version of the public representation (files + captions layout). */
+/** Version of the public representation (files + captions layout). 2 adds transparent posts (alpha + sound). */
 export const REP_VERSION = 1;
+export const REP_VERSION_ALPHA = 2;
 /** Version of the consent text the publisher accepted. */
 export const CONSENT_VERSION = 1;
 
@@ -22,6 +29,8 @@ export const LIMITS = {
   captionTextMax: 80,
   stickerBytes: 3 * 1024 * 1024,
   posterBytes: 200 * 1024,
+  alphaBytes: 500 * 1024,
+  soundBytes: 400 * 1024,
   durationMs: 10_500,
   reportDetailsMax: 1000,
   pageSize: 24,
@@ -57,8 +66,9 @@ export interface PublicPost {
   featured: boolean;
   /** The parent post, only while it is itself public. */
   parent: { publicId: string; title: string } | null;
-  media: { sticker: string; poster: string; base: string | null };
-  sizes: { sticker: number };
+  /** `sticker` is '' for a transparent post (it has `alpha`, and `sound` when it has sound). */
+  media: { sticker: string; poster: string; base: string | null; alpha?: string | null; sound?: string | null };
+  sizes: { sticker: number; alpha?: number; sound?: number };
   captions: PublicCaption[] | null;
   repVersion: number;
 }

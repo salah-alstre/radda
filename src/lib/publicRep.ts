@@ -81,36 +81,90 @@ export function fromPublicCaption(p: PublicCaption): Caption {
   };
 }
 
-/** A poster frame from the exported MP4: drawn to a canvas and re-encoded (no metadata). */
-export async function makePoster(mp4: Blob, size = 256): Promise<Blob> {
+const withTimeout = <T,>(p: Promise<T>, ms: number, signal?: AbortSignal) =>
+  new Promise<T>((res, rej) => {
+    const id = setTimeout(() => rej(new Error('poster-timeout')), ms);
+    const abort = () => rej(new DOMException('aborted', 'AbortError'));
+    signal?.addEventListener('abort', abort, { once: true });
+    p.then(res, rej).finally(() => {
+      clearTimeout(id);
+      signal?.removeEventListener('abort', abort);
+    });
+  });
+
+async function canvasToPoster(c: HTMLCanvasElement): Promise<Blob> {
+  const blob = (type: string, q: number) => new Promise<Blob | null>((res) => c.toBlob(res, type, q));
+  const webp = await blob('image/webp', 0.82);
+  if (webp && webp.type === 'image/webp') return webp;
+  // No WebP encoder (older Safari): PNG keeps transparency, JPEG would not.
+  const png = await blob('image/png', 1);
+  if (!png) throw new Error('poster');
+  return png;
+}
+
+/** Poster frame of the exported MP4: drawn to a canvas and re-encoded (no metadata). Bounded in time. */
+async function mp4Poster(mp4: Blob, size: number, signal?: AbortSignal): Promise<Blob> {
   const url = URL.createObjectURL(mp4);
+  const v = document.createElement('video');
   try {
-    const v = document.createElement('video');
     v.muted = true;
     v.playsInline = true;
     v.preload = 'auto';
     v.src = url;
-    await new Promise<void>((res, rej) => {
-      v.onloadeddata = () => res();
-      v.onerror = () => rej(new Error('poster'));
-    });
+    await withTimeout(
+      new Promise<void>((res, rej) => {
+        v.onloadeddata = () => res();
+        v.onerror = () => rej(new Error('poster'));
+      }),
+      8000,
+      signal,
+    );
     const at = Math.min(0.4, (v.duration || 1) / 3);
-    await new Promise<void>((res) => {
-      v.onseeked = () => res();
-      v.currentTime = at;
-    });
+    await withTimeout(
+      new Promise<void>((res) => {
+        v.onseeked = () => res();
+        v.currentTime = at;
+      }),
+      5000,
+      signal,
+    );
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
-    const g = c.getContext('2d')!;
-    g.drawImage(v, 0, 0, size, size);
-    const blob = (type: string, q: number) => new Promise<Blob | null>((res) => c.toBlob(res, type, q));
-    const webp = await blob('image/webp', 0.82);
-    if (webp && webp.type === 'image/webp') return webp;
-    const jpeg = await blob('image/jpeg', 0.85);
-    if (!jpeg) throw new Error('poster');
-    return jpeg;
+    c.getContext('2d')!.drawImage(v, 0, 0, size, size);
+    return await canvasToPoster(c);
   } finally {
+    v.removeAttribute('src');
+    v.load();
     URL.revokeObjectURL(url);
   }
+}
+
+/** Poster of a transparent sticker: its first frame, alpha kept (WebP, or PNG without a WebP encoder). */
+async function alphaPoster(webp: Blob, size: number, signal?: AbortSignal): Promise<Blob> {
+  const bmp = await withTimeout(createImageBitmap(webp), 5000, signal);
+  try {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    c.getContext('2d')!.drawImage(bmp, 0, 0, size, size);
+    return await canvasToPoster(c);
+  } finally {
+    bmp.close();
+  }
+}
+
+// One poster per exported file: picking "Public" prepares it ahead of the publish tap, and a retry
+// reuses it.
+const posters = new WeakMap<Blob, Promise<Blob>>();
+
+/** The poster of an exported sticker (MP4 or transparent WebP), cached by file identity. */
+export function makePoster(file: Blob, signal?: AbortSignal, size = 256): Promise<Blob> {
+  let p = posters.get(file);
+  if (!p) {
+    p = file.type === 'image/webp' ? alphaPoster(file, size, signal) : mp4Poster(file, size, signal);
+    p.catch(() => posters.delete(file));
+    posters.set(file, p);
+  }
+  return p;
 }

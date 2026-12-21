@@ -82,7 +82,7 @@ function supabaseStorage(url: string, key: string, bucket: string): Storage {
   // First use on a new project: create the bucket, private, with the community's own limits; an
   // existing bucket is brought up to these settings. Unchecked uploads are kept as
   // application/octet-stream until the server has verified them, so that type is allowed too.
-  const settings = { public: false, file_size_limit: 3 * 1024 * 1024, allowed_mime_types: ['application/octet-stream', 'video/mp4', 'image/webp', 'image/png', 'image/jpeg'] };
+  const settings = { public: false, file_size_limit: 3 * 1024 * 1024, allowed_mime_types: ['application/octet-stream', 'video/mp4', 'image/webp', 'image/png', 'image/jpeg', 'audio/mp4'] };
   let ready: Promise<void> | null = null;
   const ensureBucket = () =>
     (ready ??= (async () => {

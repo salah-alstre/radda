@@ -129,6 +129,14 @@ input[type='color']::-webkit-color-swatch {
   padding-top: env(safe-area-inset-top);
 }
 
+/* Modal sheet (components/ui.tsx). The dialog never scrolls: only its body does. Its height follows
+   the visible viewport (on-screen keyboard: --vvh, set from visualViewport) minus the safe areas. */
+.modal {
+  overflow: hidden;
+  overflow: clip;
+  max-height: calc(min(92dvh, var(--vvh, 100dvh) - 1.5rem) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
 @keyframes rise {
   from {
     opacity: 0;
@@ -151,7 +159,29 @@ input[type='color']::-webkit-color-swatch {
   animation: pulse-dot 1s ease-in-out infinite;
 }
 
+/* Indeterminate progress (nothing measured): a short bar travelling across. */
+@keyframes indeterminate {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(330%);
+  }
+}
+.indeterminate {
+  animation: indeterminate 1.4s ease-in-out infinite;
+}
+[dir='rtl'] .indeterminate {
+  animation-direction: reverse;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  /* A still, full, faint bar instead of motion. */
+  .indeterminate {
+    width: 100% !important;
+    opacity: 0.45;
+    transform: none !important;
+  }
   *,
   *::before,
   *::after {
