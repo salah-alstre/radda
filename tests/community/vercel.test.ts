@@ -26,6 +26,32 @@ describe('vercel entry', () => {
   });
 });
 
+describe('preview deployments (shared production backend)', () => {
+  it('refuse every write and the cleanup job, and report posting as paused', async () => {
+    const saved = process.env.VERCEL_ENV;
+    process.env.VERCEL_ENV = 'preview';
+    try {
+      for (const [method, url] of [
+        ['POST', 'https://x.test/api/community/uploads'],
+        ['PUT', 'https://x.test/api/community/uploads/0e1c2b9a-0000-4000-8000-000000000000/alpha'],
+        ['POST', 'https://x.test/api/community/posts/AbCdEfGhJk/like'],
+        ['DELETE', 'https://x.test/api/community/posts/AbCdEfGhJk'],
+        ['POST', 'https://x.test/api/admin/login'],
+        ['GET', 'https://x.test/api/cron/cleanup'],
+      ]) {
+        const r = await entry.fetch(new Request(url, { method, headers: { 'X-Radda': '1', Origin: 'https://x.test' }, body: method === 'GET' ? undefined : '{}' }));
+        expect(r.status, `${method} ${url}`).toBe(503);
+        expect(await r.json()).toEqual({ error: 'paused' });
+      }
+      const st = await entry.fetch(new Request('https://x.test/api/community/status'));
+      expect((await st.json()).uploadsPaused).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = saved;
+    }
+  });
+});
+
 describe('hosted configuration', () => {
   it('reads the Vercel/Supabase connection and keeps only sslmode', async () => {
     const { databaseUrl } = await import('../../server/db.ts');

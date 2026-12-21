@@ -2119,6 +2119,7 @@ function supabaseStorage(url, key, bucket) {
 			if (info.public) throw new Error("storage bucket is public; it must be private");
 			const types = info.allowed_mime_types ?? [];
 			if (info.file_size_limit === settings.file_size_limit && settings.allowed_mime_types.every((t) => types.includes(t))) return;
+			if (process.env.VERCEL_ENV === "preview" && process.env.RADDA_PREVIEW_WRITES !== "1") return;
 			const u = await fetch(`${base}/bucket/${encodeURIComponent(bucket)}`, {
 				method: "PUT",
 				headers: {
@@ -12198,6 +12199,14 @@ function restorePath(req) {
 	return new Request(url, req);
 }
 const DEV_ONLY = /^\/api\/_dev(\/|$)/;
+/**
+* Preview deployments use the same database and storage as production (one set of variables for
+* both), so a preview only reads: no posts, likes, reports, moderation or cleanup, no migrations,
+* and no change to the storage bucket. RADDA_PREVIEW_WRITES=1 lifts this for a preview that has
+* its own, separate backend.
+*/
+const previewReadOnly = () => process.env.VERCEL_ENV === "preview" && process.env.RADDA_PREVIEW_WRITES !== "1";
+const NO_STORE = { "Cache-Control": "no-store" };
 let ready = null;
 const prepare = () => ready ??= migrate(_radda_migrations_default).catch((e) => {
 	ready = null;
@@ -12211,7 +12220,12 @@ var vercel_default = { async fetch(request) {
 		status: 404,
 		headers: { "Cache-Control": "no-store" }
 	});
-	if (databaseUrl() && process.env.RADDA_AUTO_MIGRATE !== "0") try {
+	const readOnly = previewReadOnly();
+	if (readOnly && (req.method !== "GET" && req.method !== "HEAD" || path.startsWith("/api/cron/"))) return Response.json({ error: "paused" }, {
+		status: 503,
+		headers: NO_STORE
+	});
+	if (databaseUrl() && process.env.RADDA_AUTO_MIGRATE !== "0" && !readOnly) try {
 		await prepare();
 	} catch {
 		if (path === "/api/community/status") return Response.json({
@@ -12225,7 +12239,16 @@ var vercel_default = { async fetch(request) {
 			headers: { "Cache-Control": "no-store" }
 		});
 	}
-	return handle(req);
+	const res = await handle(req);
+	if (readOnly && path === "/api/community/status" && res.ok) {
+		const s = await res.json();
+		return Response.json({
+			...s,
+			uploadsPaused: true,
+			preview: true
+		}, { headers: NO_STORE });
+	}
+	return res;
 } };
 
-export { vercel_default as default, restorePath };
+export { vercel_default as default, previewReadOnly, restorePath };

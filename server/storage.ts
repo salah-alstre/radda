@@ -92,6 +92,8 @@ function supabaseStorage(url: string, key: string, bucket: string): Storage {
         if (info.public) throw new Error('storage bucket is public; it must be private');
         const types = info.allowed_mime_types ?? [];
         if (info.file_size_limit === settings.file_size_limit && settings.allowed_mime_types.every((t) => types.includes(t))) return;
+        // A preview deployment shares production's bucket: it never changes its settings.
+        if (process.env.VERCEL_ENV === 'preview' && process.env.RADDA_PREVIEW_WRITES !== '1') return;
         const u = await fetch(`${base}/bucket/${encodeURIComponent(bucket)}`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(settings) });
         if (!u.ok) throw await failure('bucket update', u);
         return;

@@ -154,7 +154,7 @@ export function PublishPanel({ src, startPublic = false, onContinue }: { src: Pu
           )}
           {status?.available && status.uploadsPaused && (
             <p className="rounded-xl bg-paper-2 p-3 text-sm" role="status" data-testid="publish-paused">
-              {k.errors.paused}
+              {status.preview ? k.previewReadOnly : k.errors.paused}
             </p>
           )}
           {status?.local && (

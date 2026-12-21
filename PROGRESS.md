@@ -388,6 +388,8 @@ Builds on `fix/ios-audio-timeline` (its audio and timeline fixes are kept unchan
   - Transparent posts are supported in the feed, the detail page, downloads (WebP + M4A), remix (the transparent picture with its sound as the main sound) and the moderator previews.
   - Old MP4 posts are unchanged.
 
+- **Preview deployments are read-only for the community** (`server/vercel.ts`, `server/storage.ts`): they share production's database and storage, so they refuse every write (posts, likes, reports, moderation, cleanup), skip migrations and never change the bucket. The publish form says so. `RADDA_PREVIEW_WRITES=1` lifts this for a preview with its own backend.
+
 ### Tests
 
 - `tests/e2e/transparent.spec.ts` decodes the downloaded files of a portrait clip that contains white (`scripts/make-transparency-fixtures.mjs`):

@@ -90,6 +90,7 @@ const ar = {
   publishing: 'جاري النشر…',
   publishSteps: { prepare: 'نجهّز الملفات', upload: 'نرفع الملصق', check: 'نتحقق من الملف', done: 'تم' },
   jobRunning: 'جارٍ النشر… تقدر تكمّل شغلك',
+  previewReadOnly: 'هذه نسخة معاينة: المجتمع فيها للقراءة فقط، والنشر متاح في الموقع الأساسي. ملصقك محفوظ على جهازك.',
   jobStages: { preparing: 'تجهيز', uploading: 'رفع', checking: 'تحقق' },
   jobPhase: {
     preparing: 'نجهّز الملفات',
@@ -280,6 +281,7 @@ const en: Copy = {
   publishing: 'Posting…',
   publishSteps: { prepare: 'Preparing files', upload: 'Uploading sticker', check: 'Checking the file', done: 'Done' },
   jobRunning: 'Publishing… you can keep working',
+  previewReadOnly: 'This is a preview build: the community here is read-only; posting works on the main site. Your sticker is saved on your device.',
   jobStages: { preparing: 'Prepare', uploading: 'Upload', checking: 'Check' },
   jobPhase: {
     preparing: 'Preparing files',

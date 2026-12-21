@@ -88,6 +88,8 @@ export interface CommunityStatus {
   reviewRequired: boolean;
   /** Test/local backend: posts here are not shared with the public site. */
   local: boolean;
+  /** A preview deployment: the community there is read-only (it shares production's data). */
+  preview?: boolean;
 }
 
 export interface UploadRequest {
